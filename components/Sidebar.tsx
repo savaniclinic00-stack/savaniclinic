@@ -52,7 +52,7 @@ export default function Sidebar() {
       {/* Sidebar */}
       <aside
         className={`
-          fixed inset-y-0 left-0 z-40 w-64
+          fixed inset-y-0 left-0 z-40 w-[270px] shrink-0
           flex flex-col
           border-r border-slate-200/70 bg-white shadow-sm
           transition-transform duration-300 ease-in-out

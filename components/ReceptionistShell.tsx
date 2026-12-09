@@ -26,7 +26,7 @@ export default function ReceptionistShell({ children }: { children: React.ReactN
 
   return (
     <div className="flex h-screen overflow-hidden bg-slate-50">
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex">
+      <aside className="hidden w-[270px] shrink-0 flex-col border-r border-slate-200 bg-white lg:flex">
         <div className="border-b border-slate-100 p-5">
           <div className="flex items-center gap-3">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-50 text-sky-700 ring-1 ring-sky-600/10">
@@ -70,8 +70,8 @@ export default function ReceptionistShell({ children }: { children: React.ReactN
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="shrink-0 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
+        <header className="h-[60px] shrink-0 border-b border-slate-200 bg-white px-4 sm:px-6">
+          <div className="flex h-full items-center justify-between gap-3">
             <p className="hidden text-sm font-semibold text-slate-500 sm:block">Switch dashboard</p>
             <nav aria-label="Dashboard switcher" className="ml-auto flex items-center gap-2">
               {isDoctor && (

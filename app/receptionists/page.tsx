@@ -117,7 +117,7 @@ export default function ReceptionistsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl p-6 lg:p-8">
+    <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
       <header className="mb-6">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-indigo-600">Doctor administration</p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Receptionist accounts</h1>

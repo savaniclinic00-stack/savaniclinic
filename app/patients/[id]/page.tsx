@@ -71,7 +71,7 @@ export default async function PatientDetailPage({
       : 'bg-amber-50 text-amber-700 ring-amber-600/20';
 
   return (
-    <main className="mx-auto max-w-7xl p-3 sm:p-4">
+    <main className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
       <Link
         href="/patients"
         className="mb-3 inline-flex items-center gap-1.5 rounded-lg text-xs font-medium text-slate-500 transition hover:text-indigo-600"

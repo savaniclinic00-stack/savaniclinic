@@ -159,6 +159,13 @@ const statsCards: {
     tint: 'bg-rose-50 text-rose-600 ring-rose-600/10',
     valueColor: 'text-rose-500',
   },
+  {
+    title: 'Total Revenue',
+    key: 'totalRevenue',
+    icon: IndianRupee,
+    tint: 'bg-emerald-50 text-emerald-600 ring-emerald-600/10',
+    valueColor: 'text-slate-900',
+  },
 ];
 
 const tooltipStyle = {
@@ -205,7 +212,7 @@ export default function StatisticsPage() {
   }, []);
 
   return (
-    <div className="p-6 lg:p-8 max-w-7xl mx-auto">
+    <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
       {/* Header */}
       <div className="mb-6">
         <h1 className="text-2xl lg:text-3xl font-semibold tracking-tight text-slate-900">
@@ -222,7 +229,7 @@ export default function StatisticsPage() {
           {statsError}
         </p>
       )}
-      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {statsCards.map((stat) => {
           const Icon = stat.icon;
           const value = stats?.[stat.key];
@@ -244,7 +251,9 @@ export default function StatisticsPage() {
                   ) : (
                     <p className={`mt-1 text-2xl font-semibold tracking-tight ${stat.valueColor}`}>
                       {typeof value === 'number'
-                        ? value.toLocaleString('en-IN')
+                        ? stat.key === 'totalRevenue'
+                          ? currencyFormatter.format(value)
+                          : value.toLocaleString('en-IN')
                         : '—'}
                     </p>
                   )}
@@ -259,35 +268,6 @@ export default function StatisticsPage() {
           );
         })}
       </div>
-
-      <section
-        aria-label="Total revenue"
-        className="mb-6 overflow-hidden rounded-2xl bg-gradient-to-r from-indigo-600 via-indigo-600 to-sky-600 p-6 text-white shadow-lg shadow-indigo-600/10 sm:p-8"
-      >
-        <div className="flex items-center justify-between gap-6">
-          <div>
-            <p className="text-sm font-semibold text-indigo-100">Total Revenue</p>
-            {isLoadingStats ? (
-              <Loader2
-                aria-label="Loading total revenue"
-                className="mt-2 h-8 w-8 animate-spin text-white/70"
-              />
-            ) : (
-              <p className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
-                {typeof stats?.totalRevenue === 'number'
-                  ? currencyFormatter.format(stats.totalRevenue)
-                  : '—'}
-              </p>
-            )}
-            <p className="mt-2 text-sm text-indigo-100/80">
-              Based on non-cancelled appointment fees
-            </p>
-          </div>
-          <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/20 sm:h-16 sm:w-16">
-            <IndianRupee aria-hidden="true" size={28} />
-          </div>
-        </div>
-      </section>
 
       {/* Charts row */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

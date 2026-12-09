@@ -28,7 +28,7 @@ export default async function ReceptionistPatientDetailPage({
   if (!patient) notFound();
 
   return (
-    <div className="mx-auto max-w-7xl p-3 sm:p-4">
+    <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
       <Link
         href="/receptionist/patients"
         className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition hover:text-sky-700"

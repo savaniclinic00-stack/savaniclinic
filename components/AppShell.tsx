@@ -180,8 +180,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     <div className="flex h-screen overflow-hidden">
       <Sidebar />
       <main className="min-w-0 flex-1 overflow-y-auto bg-gray-50">
-        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 px-4 py-3 shadow-sm backdrop-blur sm:px-6">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 pl-12 sm:pl-0">
+        <header className="sticky top-0 z-30 h-[60px] shrink-0 border-b border-slate-200/80 bg-white/95 px-4 shadow-sm backdrop-blur sm:px-6">
+          <div className="flex h-full items-center justify-between gap-3 pl-12 sm:pl-0">
             <p className="hidden text-sm font-semibold text-slate-500 sm:block">
               Signed in as {user?.username}
             </p>

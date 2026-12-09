@@ -209,7 +209,7 @@ export default function InventoryPage() {
   ];
 
   return (
-    <div className="p-4 lg:p-6 max-w-7xl mx-auto">
+    <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between mb-6 gap-4">
         <div>
