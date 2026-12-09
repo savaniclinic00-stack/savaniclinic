@@ -615,10 +615,11 @@ export default function PatientManagementPage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[780px] text-sm">
+              <table className="w-full min-w-[900px] text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/80">
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Patient</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Phone number</th>
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Patient code</th>
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Department</th>
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Visit date</th>
@@ -631,7 +632,7 @@ export default function PatientManagementPage() {
                     <tr key={p.id} className="transition hover:bg-slate-50/60">
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2.5">
-                          <div className="flex flex-shrink-0 flex-col items-center gap-1">
+                          <div className="flex flex-shrink-0 items-center">
                             <div className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-50 text-xs font-semibold text-indigo-600 ring-1 ring-indigo-600/10">
                               {p.photoUrl ? (
                                 <Image
@@ -646,13 +647,11 @@ export default function PatientManagementPage() {
                                 p.name.split(' ').map(n => n[0]).join('').slice(0, 2)
                               )}
                             </div>
-                            <span className="whitespace-nowrap text-[10px] leading-3 text-slate-500">
-                              {p.phoneNumber || '—'}
-                            </span>
                           </div>
                           <span className="truncate font-medium text-slate-900">{p.name}</span>
                         </div>
                       </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">{p.phoneNumber || '—'}</td>
                       <td className="px-4 py-3 text-slate-600">{p.patientCode || '—'}</td>
                       <td className="px-4 py-3 text-slate-600">{p.category || '—'}</td>
                       <td className="whitespace-nowrap px-4 py-3 text-slate-600">{p.date}</td>

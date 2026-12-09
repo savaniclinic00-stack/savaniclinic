@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   Calendar,
   Clock,
   CheckCircle2,
   XCircle,
-  CircleDot,
   Search,
   ChevronLeft,
   ChevronRight,
@@ -31,29 +31,24 @@ interface Appointment {
   status: 'Confirmed' | 'Completed' | 'Cancelled';
 }
 
-const statusActions: { label: string; status: Appointment['status'] }[] = [
-  { label: 'Confirm', status: 'Confirmed' },
+const statusActions: {
+  label: string;
+  status: Exclude<Appointment['status'], 'Confirmed'>;
+}[] = [
   { label: 'Complete', status: 'Completed' },
   { label: 'Cancel', status: 'Cancelled' },
 ];
 
-function statusIcon(status: Appointment['status']) {
-  switch (status) {
-    case 'Confirmed':
-      return <CircleDot size={13} />;
-    case 'Completed':
-      return <CheckCircle2 size={13} />;
-    case 'Cancelled':
-      return <XCircle size={13} />;
-  }
+function statusIcon(status: Exclude<Appointment['status'], 'Confirmed'>) {
+  return status === 'Completed'
+    ? <CheckCircle2 size={13} />
+    : <XCircle size={13} />;
 }
 
-function statusButtonStyle(status: Appointment['status'], isActive: boolean) {
-  if (status === 'Confirmed') {
-    return isActive
-      ? 'bg-indigo-600 text-white shadow-sm'
-      : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100';
-  }
+function statusButtonStyle(
+  status: Exclude<Appointment['status'], 'Confirmed'>,
+  isActive: boolean
+) {
   if (status === 'Completed') {
     return isActive
       ? 'bg-emerald-600 text-white shadow-sm'
@@ -80,7 +75,9 @@ export default function VisitsPage() {
   const [statusError, setStatusError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | Appointment['status']>('all');
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | Exclude<Appointment['status'], 'Confirmed'>
+  >('all');
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 5;
 
@@ -133,12 +130,11 @@ export default function VisitsPage() {
 
   const statusCards: {
     label: string;
-    status: 'all' | Appointment['status'];
+    status: 'all' | Exclude<Appointment['status'], 'Confirmed'>;
     icon: LucideIcon;
     tint: string;
   }[] = [
     { label: 'All visits', status: 'all', icon: Calendar, tint: 'bg-indigo-50 text-indigo-600' },
-    { label: 'Confirmed', status: 'Confirmed', icon: CircleDot, tint: 'bg-indigo-50 text-indigo-600' },
     { label: 'Completed', status: 'Completed', icon: CheckCircle2, tint: 'bg-emerald-50 text-emerald-600' },
     { label: 'Cancelled', status: 'Cancelled', icon: XCircle, tint: 'bg-rose-50 text-rose-600' },
   ];
@@ -259,9 +255,14 @@ export default function VisitsPage() {
           {paginatedAppointments.map((appt) => (
             <div
               key={appt._id}
-              className="group rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-lg"
+              className="group relative rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-lg"
             >
-              <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <Link
+                href={`/patients/${encodeURIComponent(appt._id)}`}
+                aria-label={`View patient details for ${appt.patientName}`}
+                className="absolute inset-0 z-0 rounded-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+              />
+              <div className="relative z-10 flex flex-col gap-3 md:flex-row md:items-center md:justify-between pointer-events-none">
                 {/* Left: patient info */}
                 <div className="flex min-w-0 items-start gap-3">
                   <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-50 to-sky-100 text-sm font-semibold text-indigo-700 ring-1 ring-indigo-600/10">
@@ -318,7 +319,7 @@ export default function VisitsPage() {
                       {appt.preferredTime}
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
+                  <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 md:justify-end">
                     {statusActions.map((action) => {
                       const isActive = appt.status === action.status;
                       const isUpdating = updatingId === appt._id && isActive;
