@@ -2,6 +2,8 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { AlertTriangle, Eye, EyeOff, Loader2, Pencil, Pill, Plus, Trash2, X } from 'lucide-react';
+import MedicineInventorySearch from '@/components/MedicineInventorySearch';
+import MedicineSourceSelect from '@/components/MedicineSourceSelect';
 
 interface Medicine {
   _id: string;
@@ -10,11 +12,30 @@ interface Medicine {
   frequency: string;
   duration: string;
   instructions: string;
+  source: 'inventory' | 'other';
+  inventoryItemId: string | null;
+  quantityToDispense: number | null;
+  inventoryUnit: string;
+  unitPrice: number;
+  lineTotal: number;
   createdAt: string;
+}
+
+interface InventoryOption {
+  id: string;
+  name: string;
+  quantity: number;
+  unit: string;
+  sellingPrice: number;
+  expiryDate?: string;
+  category: string;
 }
 
 interface MedicineFormData {
   medicineName: string;
+  source: 'inventory' | 'other';
+  inventoryItemId: string;
+  quantityToDispense: string;
   dosage: string;
   frequency: string;
   duration: string;
@@ -23,6 +44,9 @@ interface MedicineFormData {
 
 const emptyMedicineForm: MedicineFormData = {
   medicineName: '',
+  source: 'inventory',
+  inventoryItemId: '',
+  quantityToDispense: '',
   dosage: '',
   frequency: '',
   duration: '',
@@ -33,11 +57,36 @@ function isMedicine(value: unknown): value is Medicine {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const medicine = value as Record<string, unknown>;
   return ['_id', 'medicineName', 'dosage', 'frequency', 'duration', 'instructions', 'createdAt']
-    .every(field => typeof medicine[field] === 'string');
+    .every(field => typeof medicine[field] === 'string') &&
+    (medicine.source === 'inventory' || medicine.source === 'other') &&
+    (typeof medicine.inventoryItemId === 'string' || medicine.inventoryItemId === null) &&
+    (typeof medicine.quantityToDispense === 'number' || medicine.quantityToDispense === null) &&
+    typeof medicine.inventoryUnit === 'string' &&
+    typeof medicine.unitPrice === 'number' &&
+    typeof medicine.lineTotal === 'number';
 }
 
-export default function PatientMedicines({ patientId }: { patientId: string }) {
+function isInventoryOption(value: unknown): value is InventoryOption {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  return typeof item.id === 'string' &&
+    typeof item.name === 'string' &&
+    typeof item.quantity === 'number' &&
+    typeof item.unit === 'string' &&
+    typeof item.sellingPrice === 'number' &&
+    typeof item.category === 'string';
+}
+
+export default function PatientMedicines({
+  patientId,
+  readOnly = false,
+}: {
+  patientId: string;
+  readOnly?: boolean;
+}) {
   const [medicines, setMedicines] = useState<Medicine[]>([]);
+  const [inventoryItems, setInventoryItems] = useState<InventoryOption[]>([]);
+  const [isLoadingInventory, setIsLoadingInventory] = useState(false);
   const [visibleMedicineDetails, setVisibleMedicineDetails] = useState<Set<string>>(() => new Set());
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -84,11 +133,34 @@ export default function PatientMedicines({ patientId }: { patientId: string }) {
     };
   }, [patientId]);
 
+  async function loadInventory() {
+    setIsLoadingInventory(true);
+    try {
+      const response = await fetch('/api/inventory', { cache: 'no-store' });
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        const message = result && typeof result === 'object' && 'error' in result
+          ? result.error
+          : 'Could not load clinic inventory.';
+        throw new Error(typeof message === 'string' ? message : 'Could not load clinic inventory.');
+      }
+      if (!Array.isArray(result) || !result.every(isInventoryOption)) {
+        throw new Error('Received an invalid inventory response.');
+      }
+      setInventoryItems(result.filter(item => item.category === 'Medications'));
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Could not load clinic inventory.');
+    } finally {
+      setIsLoadingInventory(false);
+    }
+  }
+
   function openAddForm() {
     setEditingMedicine(null);
     setForm(emptyMedicineForm);
     setFormError('');
     setIsOpen(true);
+    void loadInventory();
   }
 
   function toggleMedicineDetails(medicineId: string) {
@@ -104,6 +176,9 @@ export default function PatientMedicines({ patientId }: { patientId: string }) {
     setEditingMedicine(medicine);
     setForm({
       medicineName: medicine.medicineName,
+      source: medicine.source,
+      inventoryItemId: medicine.inventoryItemId ?? '',
+      quantityToDispense: medicine.quantityToDispense?.toString() ?? '',
       dosage: medicine.dosage,
       frequency: medicine.frequency,
       duration: medicine.duration,
@@ -111,11 +186,31 @@ export default function PatientMedicines({ patientId }: { patientId: string }) {
     });
     setFormError('');
     setIsOpen(true);
+    void loadInventory();
   }
 
   async function saveMedicine(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError('');
+    const selectedItem = inventoryItems.find(item => item.id === form.inventoryItemId);
+    const quantity = Number(form.quantityToDispense);
+    const alreadyDispensed = editingMedicine?.source === 'inventory' &&
+      editingMedicine.inventoryItemId === selectedItem?.id
+      ? editingMedicine.quantityToDispense ?? 0
+      : 0;
+    if (form.source === 'inventory' &&
+      (!selectedItem || !Number.isInteger(quantity) || quantity < 1)) {
+      setFormError('Select an inventory medicine and enter a whole-number quantity to dispense.');
+      return;
+    }
+    if (form.source === 'inventory' && selectedItem && quantity > selectedItem.quantity + alreadyDispensed) {
+      setFormError(`Only ${selectedItem.quantity + alreadyDispensed} ${selectedItem.unit} available for this prescription. Reduce the quantity or choose “Other”.`);
+      return;
+    }
+    if (form.source === 'other' && !form.medicineName.trim()) {
+      setFormError('Medicine name is required.');
+      return;
+    }
     setIsSaving(true);
 
     try {
@@ -127,7 +222,12 @@ export default function PatientMedicines({ patientId }: { patientId: string }) {
         {
           method: editingMedicine ? 'PATCH' : 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(form),
+          body: JSON.stringify({
+            ...form,
+            medicineName: form.source === 'inventory' ? selectedItem?.name : form.medicineName,
+            inventoryItemId: form.source === 'inventory' ? form.inventoryItemId : '',
+            quantityToDispense: form.source === 'inventory' ? quantity : null,
+          }),
         }
       );
       const result: unknown = await response.json();
@@ -194,14 +294,16 @@ export default function PatientMedicines({ patientId }: { patientId: string }) {
               </h2>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={openAddForm}
-            aria-label="Add medicine"
-            className="inline-flex items-center justify-center rounded-lg bg-indigo-600 p-1.5 text-white shadow-sm transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={openAddForm}
+              aria-label="Add medicine"
+              className="inline-flex items-center justify-center rounded-lg bg-indigo-600 p-1.5 text-white shadow-sm transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
 
         {isLoading ? (
@@ -220,43 +322,53 @@ export default function PatientMedicines({ patientId }: { patientId: string }) {
                   <h3 className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-900">
                     {medicine.medicineName}
                   </h3>
-                  <button
-                    type="button"
-                    onClick={() => toggleMedicineDetails(medicine._id)}
-                    aria-label={`${visibleMedicineDetails.has(medicine._id) ? 'Hide' : 'Show'} details for ${medicine.medicineName}`}
-                    aria-expanded={visibleMedicineDetails.has(medicine._id)}
-                    className="inline-flex shrink-0 items-center justify-center rounded-md p-1 text-slate-500 transition hover:bg-indigo-50 hover:text-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  >
-                    {visibleMedicineDetails.has(medicine._id)
-                      ? <EyeOff className="h-3.5 w-3.5" />
-                      : <Eye className="h-3.5 w-3.5" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openEditForm(medicine)}
-                    aria-label={`Edit ${medicine.medicineName}`}
-                    className="inline-flex shrink-0 items-center justify-center rounded-md p-1 text-indigo-600 transition hover:bg-indigo-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMedicineToDelete(medicine);
-                      setDeleteError('');
-                    }}
-                    disabled={deletingMedicineId === medicine._id}
-                    aria-label={`Delete ${medicine.medicineName}`}
-                    className="inline-flex shrink-0 items-center justify-center rounded-md p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-500 disabled:opacity-50"
-                  >
-                    {deletingMedicineId === medicine._id
-                      ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      : <Trash2 className="h-3.5 w-3.5" />}
-                  </button>
+                  {!readOnly && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => toggleMedicineDetails(medicine._id)}
+                        aria-label={`${visibleMedicineDetails.has(medicine._id) ? 'Hide' : 'Show'} details for ${medicine.medicineName}`}
+                        aria-expanded={visibleMedicineDetails.has(medicine._id)}
+                        className="inline-flex shrink-0 items-center justify-center rounded-md p-1 text-slate-500 transition hover:bg-indigo-50 hover:text-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        {visibleMedicineDetails.has(medicine._id)
+                          ? <EyeOff className="h-3.5 w-3.5" />
+                          : <Eye className="h-3.5 w-3.5" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEditForm(medicine)}
+                        aria-label={`Edit ${medicine.medicineName}`}
+                        className="inline-flex shrink-0 items-center justify-center rounded-md p-1 text-indigo-600 transition hover:bg-indigo-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMedicineToDelete(medicine);
+                          setDeleteError('');
+                        }}
+                        disabled={deletingMedicineId === medicine._id}
+                        aria-label={`Delete ${medicine.medicineName}`}
+                        className="inline-flex shrink-0 items-center justify-center rounded-md p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-500 disabled:opacity-50"
+                      >
+                        {deletingMedicineId === medicine._id
+                          ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          : <Trash2 className="h-3.5 w-3.5" />}
+                      </button>
+                    </>
+                  )}
                 </div>
-                {visibleMedicineDetails.has(medicine._id) && (
+                {(readOnly || visibleMedicineDetails.has(medicine._id)) && (
                   <div className="mt-1 border-t border-slate-100 pt-1 text-[11px] leading-4 text-slate-600">
+                    <p>{medicine.source === 'inventory' ? 'Our inventory' : 'Other'}</p>
                     <p>{medicine.dosage} · {medicine.frequency} · {medicine.duration}</p>
+                    {medicine.source === 'inventory' && medicine.quantityToDispense != null && (
+                      <p className="mt-0.5 font-medium text-indigo-700">
+                        {medicine.quantityToDispense} {medicine.inventoryUnit} · ₹{medicine.lineTotal.toFixed(2)}
+                      </p>
+                    )}
                     {medicine.instructions && (
                       <p className="mt-0.5 whitespace-pre-wrap text-slate-500">{medicine.instructions}</p>
                     )}
@@ -272,7 +384,7 @@ export default function PatientMedicines({ patientId }: { patientId: string }) {
         )}
       </section>
 
-      {isOpen && (
+      {!readOnly && isOpen && (
         <div
           className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm"
           onMouseDown={event => {
@@ -290,7 +402,7 @@ export default function PatientMedicines({ patientId }: { patientId: string }) {
                 <h2 id="patient-medicine-dialog-title" className="text-lg font-semibold text-slate-900">
                   {editingMedicine ? 'Edit medicine' : 'Add medicine'}
                 </h2>
-                <p className="mt-1 text-sm text-slate-500">Enter details as prescribed by the clinician.</p>
+                <p className="mt-1 text-sm text-slate-500">Choose where this medicine comes from, then enter the prescription.</p>
               </div>
               <button
                 type="button"
@@ -310,16 +422,71 @@ export default function PatientMedicines({ patientId }: { patientId: string }) {
                 </div>
               )}
               <div className="grid gap-4 sm:grid-cols-2">
-                <label className="text-sm font-medium text-slate-700">
-                  Medicine name *
-                  <input
-                    required
-                    maxLength={120}
-                    value={form.medicineName}
-                    onChange={event => setForm({ ...form, medicineName: event.target.value })}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
-                  />
-                </label>
+                <MedicineSourceSelect
+                  value={form.source}
+                  onChange={source => {
+                    setForm(current => ({
+                      ...current,
+                      source,
+                      medicineName: '',
+                      inventoryItemId: '',
+                      quantityToDispense: '',
+                    }));
+                    setFormError('');
+                  }}
+                />
+                {form.source === 'inventory' ? (
+                  <>
+                    <MedicineInventorySearch
+                      items={inventoryItems}
+                      value={form.medicineName}
+                      selectedItemId={form.inventoryItemId}
+                      isLoading={isLoadingInventory}
+                      onSearchChange={value => {
+                        setForm(current => ({
+                          ...current,
+                          medicineName: value,
+                          inventoryItemId: '',
+                          quantityToDispense: '',
+                        }));
+                        setFormError('');
+                      }}
+                      onSelectItem={item => {
+                        setForm(current => ({
+                          ...current,
+                          medicineName: item.name,
+                          inventoryItemId: item.id,
+                        }));
+                        setFormError('');
+                      }}
+                    />
+                    {form.inventoryItemId && (
+                      <label className="text-sm font-medium text-slate-700">
+                        Quantity to dispense *
+                        <input
+                          required
+                          type="number"
+                          min={1}
+                          step={1}
+                          value={form.quantityToDispense}
+                          onChange={event => setForm({ ...form, quantityToDispense: event.target.value })}
+                          className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-800 shadow-sm outline-none transition placeholder:text-slate-400 hover:border-indigo-200 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
+                        />
+                      </label>
+                    )}
+                  </>
+                ) : (
+                  <label className="text-sm font-medium text-slate-700">
+                    Medicine name *
+                    <input
+                      required
+                      maxLength={120}
+                      value={form.medicineName}
+                      onChange={event => setForm({ ...form, medicineName: event.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
+                    />
+                  </label>
+                )}
                 <label className="text-sm font-medium text-slate-700">
                   Dosage *
                   <input
@@ -387,7 +554,7 @@ export default function PatientMedicines({ patientId }: { patientId: string }) {
         </div>
       )}
 
-      {medicineToDelete && (
+      {!readOnly && medicineToDelete && (
         <div
           className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm"
           onMouseDown={event => {

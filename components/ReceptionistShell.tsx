@@ -1,47 +1,73 @@
 'use client';
 
-import { useContext } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  CalendarDays,
   CalendarCheck,
-  LayoutDashboard,
+  CalendarDays,
+  Menu,
+  Package,
+  ReceiptText,
   Stethoscope,
-  UserRound,
+  UsersRound,
+  X,
 } from 'lucide-react';
 import SignOutButton from '@/components/SignOutButton';
-import { AuthContext } from '@/components/AuthContext';
 
 const receptionistItems = [
   { label: 'Front desk', href: '/receptionist', icon: CalendarDays },
-  { label: 'Patient records', href: '/receptionist/patients', icon: UserRound },
-  { label: 'Appointments', href: '/receptionist/visits', icon: CalendarCheck },
+  { label: 'Patient records', href: '/receptionist/patients', icon: UsersRound },
+  { label: 'Scheduled visits', href: '/receptionist/visits', icon: CalendarCheck },
+  { label: 'Inventory', href: '/receptionist/inventory', icon: Package },
+  { label: 'Billing', href: '/receptionist/billing', icon: ReceiptText },
 ];
 
 export default function ReceptionistShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const user = useContext(AuthContext);
-  const isDoctor = user?.role === 'doctor';
+  const [isMobileOpen, setIsMobileOpen] = useState(false);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50">
-      <aside className="hidden w-[270px] shrink-0 flex-col border-r border-slate-200 bg-white lg:flex">
+    <div className="flex h-screen overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setIsMobileOpen(current => !current)}
+        aria-label={isMobileOpen ? 'Close menu' : 'Open menu'}
+        aria-expanded={isMobileOpen}
+        className="fixed left-4 top-4 z-50 rounded-xl border border-slate-200 bg-white p-2 text-slate-700 shadow-sm transition hover:bg-slate-50 lg:hidden"
+      >
+        {isMobileOpen ? <X size={22} /> : <Menu size={22} />}
+      </button>
+
+      {isMobileOpen && (
+        <button
+          type="button"
+          aria-label="Close navigation menu"
+          className="fixed inset-0 z-40 bg-slate-900/30 backdrop-blur-sm lg:hidden"
+          onClick={() => setIsMobileOpen(false)}
+        />
+      )}
+
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 flex w-[270px] shrink-0 flex-col border-r border-slate-200/70 bg-white shadow-sm transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${
+          isMobileOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
         <div className="border-b border-slate-100 p-5">
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-50 text-sky-700 ring-1 ring-sky-600/10">
-              <Stethoscope className="h-5 w-5" />
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-600/10">
+              <Stethoscope size={22} />
             </span>
             <div>
-              <p className="font-semibold tracking-tight text-slate-900">Clinic CRM</p>
-              <p className="text-xs text-slate-500">Reception workspace</p>
+              <h1 className="text-base font-semibold tracking-tight text-slate-900">Clinic CRM</h1>
+              <p className="text-xs text-slate-500">Medical Management</p>
             </div>
           </div>
         </div>
 
-        <nav aria-label="Reception navigation" className="flex-1 p-3">
+        <nav aria-label="Reception navigation" className="flex-1 overflow-y-auto p-3">
           <p className="px-3 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            Reception
+            Reception workspace
           </p>
           <ul className="space-y-1">
             {receptionistItems.map(item => {
@@ -52,71 +78,37 @@ export default function ReceptionistShell({ children }: { children: React.ReactN
                 <li key={item.href}>
                   <Link
                     href={item.href}
+                    onClick={() => setIsMobileOpen(false)}
                     aria-current={active ? 'page' : undefined}
-                    className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                    className={`group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-150 ${
                       active
-                        ? 'bg-sky-50 text-sky-800 ring-1 ring-sky-600/10'
+                        ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-600/10'
                         : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                     }`}
                   >
-                    <Icon className={`h-[18px] w-[18px] ${active ? 'text-sky-700' : 'text-slate-400'}`} />
-                    {item.label}
+                    <Icon
+                      size={18}
+                      className={active ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-600'}
+                    />
+                    <span className="flex-1">{item.label}</span>
+                    {active && <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" aria-hidden="true" />}
                   </Link>
                 </li>
               );
             })}
           </ul>
         </nav>
+
+        <div className="flex items-center justify-between gap-2 border-t border-slate-100 p-4">
+          <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2.5">
+            <p className="text-xs font-medium text-slate-600">Reception workspace</p>
+            <p className="text-[11px] text-slate-400">Manage clinic appointments</p>
+          </div>
+          <SignOutButton />
+        </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="h-[60px] shrink-0 border-b border-slate-200 bg-white px-4 sm:px-6">
-          <div className="flex h-full items-center justify-between gap-3">
-            <p className="hidden text-sm font-semibold text-slate-500 sm:block">Switch dashboard</p>
-            <nav aria-label="Dashboard switcher" className="ml-auto flex items-center gap-2">
-              {isDoctor && (
-                <Link
-                  href="/"
-                  className="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-                >
-                  <LayoutDashboard className="h-4 w-4" />
-                  Doctor&apos;s dashboard
-                </Link>
-              )}
-              <Link
-                href="/receptionist"
-                aria-current="page"
-                className="inline-flex items-center gap-2 rounded-xl bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-800 ring-1 ring-sky-600/10"
-              >
-                <UserRound className="h-4 w-4" />
-                Receptionist
-              </Link>
-              <SignOutButton />
-            </nav>
-          </div>
-        </header>
-
-        <nav aria-label="Reception navigation" className="flex gap-2 overflow-x-auto border-b border-slate-200 bg-white px-4 py-2 lg:hidden">
-          {receptionistItems.map(item => {
-            const active = pathname === item.href ||
-              (item.href !== '/receptionist' && pathname.startsWith(`${item.href}/`));
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={active ? 'page' : undefined}
-                className={`shrink-0 rounded-lg px-3 py-2 text-sm font-medium ${
-                  active ? 'bg-sky-50 text-sky-800' : 'text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
-
-        <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
-      </div>
+      <main className="min-w-0 flex-1 overflow-y-auto bg-gray-50 pt-14 lg:pt-0">{children}</main>
     </div>
   );
 }

@@ -2,10 +2,11 @@
 
 import { useState } from 'react';
 import {
-  IndianRupee, Stethoscope, Heart, Baby, Activity, Smile, Ear, Sparkles, Venus,
-  TrendingUp, Check, X, Plus, Trash2, Pencil,
+  Stethoscope, Heart, Baby, Activity, Smile, Ear, Sparkles, Venus, Check, X,
+  Plus, Trash2, Pencil,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { DEPARTMENTS } from '@/lib/departments';
 
 interface Service {
   id: string;
@@ -27,7 +28,7 @@ const initialServices: Service[] = [
   { id: '8', name: 'Dermatology Consultation', description: 'Skin, hair, and nail health assessment', price: 250, category: 'Dermatology', icon: Sparkles },
 ];
 
-const categories = ['All', 'General Medicine', 'Dental Care', 'Pediatrics', 'Cardiology', 'Orthopedics', 'Gynecology', 'ENT', 'Dermatology'];
+const categories = ['All', ...DEPARTMENTS.filter(department => department.id !== 'other').map(department => department.label)];
 
 const iconMap: Record<string, LucideIcon> = {
   'General Medicine': Stethoscope, 'Dental Care': Smile, Pediatrics: Baby, Cardiology: Heart,
@@ -81,15 +82,21 @@ export default function PricingPage() {
         </button>
       </div>
 
-      <div className="mb-6 flex flex-wrap gap-2">
-        {categories.map(c => (
-          <button key={c} onClick={() => setActiveCategory(c)}
-            className={`rounded-full px-4 py-1.5 text-sm font-medium transition ${c === activeCategory
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`}>
-            {c}
-          </button>
-        ))}
+      <div className="mb-6">
+        <label htmlFor="price-department-filter" className="mb-1.5 block text-sm font-medium text-slate-700">
+          Department
+        </label>
+        <select
+          id="price-department-filter"
+          value={activeCategory}
+          onChange={event => setActiveCategory(event.target.value)}
+          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 shadow-sm focus:border-indigo-400 focus:outline-none focus:ring-4 focus:ring-indigo-500/10 sm:w-72"
+        >
+          <option value="All">All departments</option>
+          {categories.slice(1).map(category => (
+            <option key={category} value={category}>{category}</option>
+          ))}
+        </select>
       </div>
 
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
@@ -150,19 +157,6 @@ export default function PricingPage() {
         {filteredServices.length === 0 && (
           <div className="col-span-full py-12 text-center text-slate-500">No services listed under {activeCategory}.</div>
         )}
-      </div>
-
-      {/* Info banner */}
-      <div className="mt-8 flex items-start gap-4 rounded-2xl bg-gradient-to-br from-indigo-50 to-sky-50 p-6 ring-1 ring-indigo-600/10">
-        <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl bg-white text-indigo-600 shadow-sm ring-1 ring-indigo-600/10">
-          <IndianRupee size={20} />
-        </div>
-        <div>
-          <h3 className="text-base font-semibold text-slate-900">Insurance Information</h3>
-          <p className="mt-1 text-sm text-slate-600">
-            We accept most major health insurance plans. Patients confirm whether they have insurance during WhatsApp booking — if you need help verifying coverage, contact the billing department at (555) 123-4567.
-          </p>
-        </div>
       </div>
 
       {/* Delete modal */}

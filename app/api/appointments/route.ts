@@ -167,7 +167,6 @@ export async function POST(req: NextRequest) {
       rbs: body.rbs ?? '',
       spo2: body.spo2 ?? '',
       investigationFindings: body.investigationFindings ?? '',
-      hasInsurance: body.hasInsurance ?? 'No',
       status: body.status ?? 'Confirmed',
       queueStatus: auth.user.role === 'receptionist' ? 'reception' : 'called',
       bookingSource: 'Walk-in',

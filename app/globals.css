@@ -37,6 +37,27 @@ body {
 ::-webkit-scrollbar-thumb { background-color: #CBD5E1; border-radius: 9999px; }
 ::-webkit-scrollbar-thumb:hover { background-color: #94A3B8; }
 
+@media print {
+  body.billing-print-mode * {
+    visibility: hidden !important;
+  }
+
+  body.billing-print-mode #billing-print-document,
+  body.billing-print-mode #billing-print-document * {
+    visibility: visible !important;
+  }
+
+  body.billing-print-mode #billing-print-document {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 12mm !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+}
+
 @layer components {
   .card {
     background-color: var(--color-surface);

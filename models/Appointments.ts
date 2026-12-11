@@ -1,7 +1,6 @@
 import { Schema, models, model, Document } from 'mongoose';
 
 export type PatientType = 'New Patient' | 'Returning Patient';
-export type InsuranceAnswer = 'Yes' | 'No';
 export type AppointmentStatus = 'Confirmed' | 'Completed' | 'Cancelled';
 export type PatientQueueStatus = 'reception' | 'waiting' | 'called';
 export type AppointmentSource = 'WhatsApp' | 'Walk-in';
@@ -31,7 +30,6 @@ export interface IAppointment extends Document {
   rbs: string;
   spo2: string;
   investigationFindings: string;
-  hasInsurance: InsuranceAnswer;
   status: AppointmentStatus;
   queueStatus: PatientQueueStatus;
   bookingSource: AppointmentSource;
@@ -70,7 +68,6 @@ const AppointmentSchema = new Schema<IAppointment>(
     rbs: { type: String, default: '' },
     spo2: { type: String, default: '' },
     investigationFindings: { type: String, default: '' },
-    hasInsurance: { type: String, enum: ['Yes', 'No'], default: 'No' },
     status: {
       type: String,
       enum: ['Confirmed', 'Completed', 'Cancelled'],

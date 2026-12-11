@@ -2,24 +2,22 @@
 
 import { useEffect, useState } from 'react';
 import {
-  FileText, Download, Calendar, Filter, MessageCircle, Users, ShieldCheck, Loader2,
+  FileText, Download, Calendar, Filter, MessageCircle, Users, Loader2,
 } from 'lucide-react';
 
 const reports = [
   { id: '1', title: 'WhatsApp Booking Report', description: 'Every appointment booked through the bot, with patient type and status', date: '2026-08-29', type: 'Bookings', downloads: 45 },
   { id: '2', title: 'Department Demand Report', description: 'Which departments patients are requesting most via WhatsApp', date: '2026-08-25', type: 'Bookings', downloads: 32 },
-  { id: '3', title: 'Insurance Coverage Report', description: 'Share of bookings made with vs. without insurance, by department', date: '2026-08-22', type: 'Insurance', downloads: 28 },
   { id: '4', title: 'Monthly Revenue Report', description: 'Detailed breakdown of revenue by department', date: '2026-08-01', type: 'Financial', downloads: 19 },
 ];
 
-const reportTypes = ['All Types', 'Bookings', 'Insurance', 'Financial'];
+const reportTypes = ['All Types', 'Bookings', 'Financial'];
 
-interface Stats { totalBookings: number; newPatients30d: number; insuredPercent: number; }
+interface Stats { totalBookings: number; newPatients30d: number; }
 
 function typeStyle(type: string) {
   switch (type) {
     case 'Bookings': return 'bg-indigo-50 text-indigo-700 ring-indigo-600/10';
-    case 'Insurance': return 'bg-sky-50 text-sky-700 ring-sky-600/10';
     case 'Financial': return 'bg-emerald-50 text-emerald-700 ring-emerald-600/10';
     default: return 'bg-slate-100 text-slate-600 ring-slate-500/10';
   }
@@ -48,7 +46,6 @@ export default function ReportsPage() {
   const quickStats = [
     { label: 'Bookings via WhatsApp', value: stats?.totalBookings ?? '—', icon: MessageCircle, tint: 'bg-indigo-50 text-indigo-600 ring-indigo-600/10' },
     { label: 'New Patients (30d)', value: stats?.newPatients30d ?? '—', icon: Users, tint: 'bg-sky-50 text-sky-600 ring-sky-600/10' },
-    { label: 'Insured Bookings', value: stats ? `${stats.insuredPercent}%` : '—', icon: ShieldCheck, tint: 'bg-emerald-50 text-emerald-600 ring-emerald-600/10' },
   ];
 
   const filteredReports = typeFilter === 'All Types' ? reports : reports.filter(r => r.type === typeFilter);
@@ -65,7 +62,7 @@ export default function ReportsPage() {
         </button>
       </div>
 
-      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
         {quickStats.map(stat => {
           const Icon = stat.icon;
           return (

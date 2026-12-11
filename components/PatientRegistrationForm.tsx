@@ -28,7 +28,6 @@ export interface PatientRegistrationData {
   rbs: string;
   spo2: string;
   investigationFindings: string;
-  hasInsurance: 'Yes' | 'No';
 }
 
 const photoMaxBytes = 2 * 1024 * 1024;
@@ -62,7 +61,6 @@ function emptyPatientForm(): PatientRegistrationData {
     rbs: '',
     spo2: '',
     investigationFindings: '',
-    hasInsurance: 'No',
   };
 }
 
@@ -303,20 +301,6 @@ export default function PatientRegistrationForm({
                 className={`${inputClassName} bg-white`}
               >
                 <option>New Patient</option><option>Returning Patient</option>
-              </select>
-            </label>
-            <label className="text-sm font-medium text-slate-700">
-              Insurance *
-              <select
-                required
-                value={formData.hasInsurance}
-                onChange={event => setFormData({
-                  ...formData,
-                  hasInsurance: event.target.value as PatientRegistrationData['hasInsurance'],
-                })}
-                className={`${inputClassName} bg-white`}
-              >
-                <option value="No">No insurance</option><option value="Yes">Insured</option>
               </select>
             </label>
             <label className="text-sm font-medium text-slate-700 sm:col-span-2 xl:col-span-4">

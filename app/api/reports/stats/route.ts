@@ -37,7 +37,6 @@ export async function GET(req: NextRequest) {
       counts,
       patientCount,
       newPatients30d,
-      insuredCount,
       byDepartment,
     ] = await Promise.all([
         Appointment.aggregate([
@@ -137,7 +136,6 @@ export async function GET(req: NextRequest) {
           patientType: 'New Patient',
           createdAt: { $gte: thirtyDaysAgo },
         }),
-        Appointment.countDocuments({ hasInsurance: 'Yes' }),
         Appointment.aggregate([
           { $group: { _id: '$department', count: { $sum: 1 } } },
           { $sort: { count: -1 } },
@@ -156,16 +154,11 @@ export async function GET(req: NextRequest) {
       cancelledAppointments: 0,
     };
     const totalPatients = patientCount[0]?.totalPatients ?? 0;
-    const insuredPercent =
-      totals.totalBookings > 0
-        ? Math.round((insuredCount / totals.totalBookings) * 100)
-        : 0;
 
     return NextResponse.json({
       ...totals,
       totalPatients,
       newPatients30d,
-      insuredPercent,
       byDepartment: byDepartment.map((d) => ({
         department: d._id,
         count: d.count,

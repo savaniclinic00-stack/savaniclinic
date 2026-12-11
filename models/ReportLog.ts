@@ -1,7 +1,7 @@
 import { Schema, models, model, Document } from 'mongoose';
 
 export interface IReportLog extends Document {
-  reportId: string; // 'bookings' | 'department-demand' | 'insurance' | 'revenue'
+  reportId: string;
   downloadCount: number;
   lastGeneratedAt: Date | null;
 }

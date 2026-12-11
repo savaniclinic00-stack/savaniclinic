@@ -3,7 +3,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import Appointment from '@/models/Appointments';
 import Medicine from '@/models/Medicine';
+import Bill from '@/models/Bill';
+import type { IInventoryItem } from '@/models/InventoryItem';
 import { authorizeRoles } from '@/lib/auth';
+import { returnInventoryStock, takeInventoryStock } from '@/lib/inventory-stock';
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -28,7 +31,15 @@ export async function GET(_req: NextRequest, { params }: RouteContext) {
     const medicines = await Medicine.find({ patientId: patient._id })
       .sort({ createdAt: -1 })
       .lean();
-    return NextResponse.json(medicines);
+    return NextResponse.json(medicines.map(medicine => ({
+      ...medicine,
+      source: medicine.source ?? 'other',
+      inventoryItemId: medicine.inventoryItemId?.toString() ?? '',
+      quantityToDispense: medicine.quantityToDispense ?? null,
+      inventoryUnit: medicine.inventoryUnit ?? '',
+      unitPrice: medicine.unitPrice ?? 0,
+      lineTotal: medicine.lineTotal ?? 0,
+    })));
   } catch (error) {
     console.error('GET /api/appointments/[id]/medicines error:', error);
     return NextResponse.json(
@@ -48,6 +59,12 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
     if (!patient) {
       return NextResponse.json({ error: 'Patient not found' }, { status: 404 });
     }
+    if (await Bill.exists({ appointmentId: patient._id })) {
+      return NextResponse.json(
+        { error: 'Medicines cannot be changed after this appointment has been billed.' },
+        { status: 409 }
+      );
+    }
 
     const body: unknown = await req.json();
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -55,7 +72,11 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
     }
 
     const data = body as Record<string, unknown>;
-    const requiredFields = ['medicineName', 'dosage', 'frequency', 'duration'] as const;
+    const source = data.source === undefined ? 'other' : data.source;
+    if (source !== 'inventory' && source !== 'other') {
+      return NextResponse.json({ error: 'Choose Our inventory or Other.' }, { status: 400 });
+    }
+    const requiredFields = ['dosage', 'frequency', 'duration'] as const;
     for (const field of requiredFields) {
       if (typeof data[field] !== 'string' || !data[field].trim()) {
         return NextResponse.json(
@@ -65,14 +86,65 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
       }
     }
 
-    const medicine = await Medicine.create({
-      patientId: patient._id,
-      medicineName: data.medicineName,
-      dosage: data.dosage,
-      frequency: data.frequency,
-      duration: data.duration,
-      instructions: typeof data.instructions === 'string' ? data.instructions : '',
-    });
+    let inventoryItem: IInventoryItem | null = null;
+    let inventoryItemId: Types.ObjectId | null = null;
+    let quantityToDispense: number | null = null;
+    let inventoryUnit = '';
+    let unitPrice = 0;
+    let lineTotal = 0;
+    let medicineName = typeof data.medicineName === 'string' ? data.medicineName.trim() : '';
+
+    if (source === 'inventory') {
+      if (typeof data.inventoryItemId !== 'string' || !Types.ObjectId.isValid(data.inventoryItemId) ||
+        typeof data.quantityToDispense !== 'number' || !Number.isInteger(data.quantityToDispense) ||
+        data.quantityToDispense < 1) {
+        return NextResponse.json(
+          { error: 'Select an in-stock medicine and enter a whole-number quantity to dispense.' },
+          { status: 400 }
+        );
+      }
+
+      const stockResult = await takeInventoryStock(data.inventoryItemId, data.quantityToDispense);
+      if (!stockResult.item) {
+        return NextResponse.json({ error: stockResult.error }, { status: stockResult.status });
+      }
+      inventoryItem = stockResult.item;
+      inventoryItemId = inventoryItem._id;
+      quantityToDispense = data.quantityToDispense;
+      inventoryUnit = inventoryItem.unit;
+      unitPrice = inventoryItem.sellingPrice;
+      lineTotal = Number((unitPrice * quantityToDispense).toFixed(2));
+      medicineName = inventoryItem.name;
+    } else if (!medicineName || medicineName.length > 120) {
+      return NextResponse.json({ error: 'Medicine name is required.' }, { status: 400 });
+    }
+
+    let medicine;
+    try {
+      medicine = await Medicine.create({
+        patientId: patient._id,
+        medicineName,
+        source,
+        inventoryItemId,
+        quantityToDispense,
+        inventoryUnit,
+        unitPrice,
+        lineTotal,
+        dosage: data.dosage,
+        frequency: data.frequency,
+        duration: data.duration,
+        instructions: typeof data.instructions === 'string' ? data.instructions : '',
+      });
+    } catch (saveError) {
+      if (inventoryItemId && quantityToDispense) {
+        try {
+          await returnInventoryStock(inventoryItemId, quantityToDispense);
+        } catch (rollbackError) {
+          console.error('POST patient medicine stock rollback error:', rollbackError);
+        }
+      }
+      throw saveError;
+    }
 
     return NextResponse.json(medicine, { status: 201 });
   } catch (error) {

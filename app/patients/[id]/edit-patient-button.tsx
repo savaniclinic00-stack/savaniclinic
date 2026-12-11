@@ -27,7 +27,6 @@ export interface PatientValues {
   rbs: string;
   spo2: string;
   investigationFindings: string;
-  hasInsurance: string;
   status: 'Confirmed' | 'Completed' | 'Cancelled';
   price: string;
 }
@@ -227,12 +226,6 @@ export default function EditPatientButton({
                         }
                       }}>
                       <option>Confirmed</option><option>Completed</option><option>Cancelled</option>
-                    </select>
-                  </Field>
-                  <Field label="Insurance">
-                    <select className={inputClassName} value={values.hasInsurance}
-                      onChange={(event) => setValues({ ...values, hasInsurance: event.target.value })}>
-                      <option value="Yes">Insured</option><option value="No">No insurance</option>
                     </select>
                   </Field>
                   <Field label="Price">

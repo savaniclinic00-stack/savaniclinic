@@ -48,7 +48,6 @@ interface Appointment {
   rbs?: string;
   spo2?: string;
   investigationFindings?: string;
-  hasInsurance?: string;
   price?: number;
 }
 
@@ -101,7 +100,6 @@ function getEditValues(appointment: Appointment): PatientValues {
     rbs: appointment.rbs ?? '',
     spo2: appointment.spo2 ?? '',
     investigationFindings: appointment.investigationFindings ?? '',
-    hasInsurance: appointment.hasInsurance ?? 'No',
     status: appointment.status,
     price: String(appointment.price ?? 0),
   };
@@ -489,9 +487,20 @@ export default function ReceptionistDashboard() {
                   href={`/receptionist/patients/${encodeURIComponent(appointment._id)}`}
                   className="flex items-center gap-3 px-5 py-3.5 transition hover:bg-slate-50"
                 >
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
-                    <UserRound className="h-4 w-4" />
-                  </span>
+                  {appointment.photoUrl ? (
+                    <Image
+                      src={appointment.photoUrl}
+                      alt={`${appointment.patientName} photo`}
+                      width={36}
+                      height={36}
+                      unoptimized
+                      className="h-9 w-9 shrink-0 rounded-xl object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
+                      <UserRound className="h-4 w-4" />
+                    </span>
+                  )}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-slate-900">{appointment.patientName}</span>
                     <span className="mt-0.5 block truncate text-xs text-slate-500">

@@ -84,7 +84,7 @@ export default function ReceptionistPatientsPage() {
     <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
       <header className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-sky-700">Reception</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-indigo-600">Reception</p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
             Patient records
           </h1>
@@ -92,7 +92,7 @@ export default function ReceptionistPatientsPage() {
         </div>
         <Link
           href="/receptionist"
-          className="inline-flex items-center gap-2 self-start rounded-xl bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 sm:self-auto"
+          className="inline-flex items-center gap-2 self-start rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 sm:self-auto"
         >
           <Plus className="h-4 w-4" />
           Register patient
@@ -107,7 +107,7 @@ export default function ReceptionistPatientsPage() {
             value={search}
             onChange={event => setSearch(event.target.value)}
             placeholder="Search name, phone, or patient code"
-            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-700 outline-none focus:border-sky-500 focus:ring-4 focus:ring-sky-500/10"
+            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-700 outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
           />
         </div>
         {!isLoading && (
@@ -147,7 +147,7 @@ export default function ReceptionistPatientsPage() {
                       className="h-11 w-11 rounded-xl object-cover"
                     />
                   ) : (
-                    <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-50 text-sm font-semibold text-sky-700">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50 text-sm font-semibold text-indigo-700">
                       {initials(patient.patientName)}
                     </span>
                   )}

@@ -31,14 +31,14 @@ export default async function ReceptionistPatientDetailPage({
     <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
       <Link
         href="/receptionist/patients"
-        className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition hover:text-sky-700"
+        className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition hover:text-indigo-700"
       >
         <ArrowLeft className="h-4 w-4" />
         Back to patient records
       </Link>
 
       <article className="overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-slate-200/70">
-        <header className="flex flex-col gap-3 bg-gradient-to-br from-white to-sky-50 p-4 sm:flex-row sm:items-center sm:gap-4 sm:p-4">
+        <header className="flex flex-col gap-3 bg-gradient-to-br from-white to-indigo-50 p-4 sm:flex-row sm:items-center sm:gap-4 sm:p-4">
           {patient.photoUrl ? (
             <Image
               src={patient.photoUrl}
@@ -49,12 +49,12 @@ export default async function ReceptionistPatientDetailPage({
               className="h-14 w-14 shrink-0 rounded-xl object-cover ring-2 ring-white shadow-sm"
             />
           ) : (
-            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-sky-100 text-sky-700 ring-2 ring-white shadow-sm">
+            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700 ring-2 ring-white shadow-sm">
               <UserRound className="h-7 w-7" />
             </span>
           )}
           <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-sky-700">Patient record</p>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-indigo-600">Patient record</p>
             <h1 className="truncate text-xl font-semibold tracking-tight text-slate-900">
               {patient.patientName}
             </h1>
@@ -81,7 +81,7 @@ export default async function ReceptionistPatientDetailPage({
         <div className="grid gap-3 border-t border-slate-100 bg-slate-50/60 p-3 sm:grid-cols-2 xl:grid-cols-3">
           <section className="rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200/70">
             <div className="mb-3 flex items-center gap-2">
-              <CalendarDays className="h-4 w-4 text-sky-700" />
+              <CalendarDays className="h-4 w-4 text-indigo-600" />
               <h2 className="text-sm font-semibold text-slate-900">Appointment</h2>
             </div>
             <dl className="grid gap-2 sm:grid-cols-2">
@@ -94,7 +94,7 @@ export default async function ReceptionistPatientDetailPage({
 
           <section className="rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200/70">
             <div className="mb-3 flex items-center gap-2">
-              <UserRound className="h-4 w-4 text-sky-700" />
+              <UserRound className="h-4 w-4 text-indigo-600" />
               <h2 className="text-sm font-semibold text-slate-900">Patient information</h2>
             </div>
             <dl className="grid gap-2 sm:grid-cols-2">

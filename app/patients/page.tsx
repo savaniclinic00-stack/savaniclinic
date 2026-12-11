@@ -5,11 +5,13 @@ import Image from 'next/image';
 import Link from 'next/link';
 import PatientRegistrationForm, { type PatientRegistrationData } from '@/components/PatientRegistrationForm';
 import PatientQueue from '@/components/PatientQueue';
+import MedicineInventorySearch from '@/components/MedicineInventorySearch';
+import MedicineSourceSelect from '@/components/MedicineSourceSelect';
 import {
-  Filter, CheckCircle, Clock, Search, Loader2, Plus, X, Trash2, AlertTriangle,
+  Filter, CheckCircle, Clock, Search, Loader2, Plus, X, Trash2, AlertTriangle, Pencil,
   Users, Eye, Pill,
 } from 'lucide-react';
-import { SERVICE_CATALOG, getServiceByDepartment } from '@/lib/departments';
+import { DEPARTMENTS, SERVICE_CATALOG, getServiceByDepartment } from '@/lib/departments';
 
 interface Appointment {
   _id: string;
@@ -36,7 +38,6 @@ interface Appointment {
   rbs: string;
   spo2: string;
   investigationFindings: string;
-  hasInsurance: 'Yes' | 'No';
   status: 'Confirmed' | 'Completed' | 'Cancelled';
   price: number;
 }
@@ -76,27 +77,73 @@ interface Medicine {
   frequency: string;
   duration: string;
   instructions: string;
+  source: 'inventory' | 'other';
+  inventoryItemId: string | null;
+  quantityToDispense: number | null;
+  inventoryUnit: string;
+  unitPrice: number;
+  lineTotal: number;
   createdAt: string;
+}
+
+interface InventoryOption {
+  id: string;
+  name: string;
+  quantity: number;
+  unit: string;
+  sellingPrice: number;
+  expiryDate?: string;
+  category: string;
 }
 
 interface MedicineFormData {
   medicineName: string;
+  source: 'inventory' | 'other';
+  inventoryItemId: string;
+  quantityToDispense: string;
   dosage: string;
   frequency: string;
   duration: string;
   instructions: string;
 }
 
-const categories = ['All', ...SERVICE_CATALOG.map(s => s.category)];
+const categories = ['All', ...DEPARTMENTS.map(department => department.label)];
 
 function emptyMedicineForm(): MedicineFormData {
   return {
     medicineName: '',
+    source: 'inventory',
+    inventoryItemId: '',
+    quantityToDispense: '',
     dosage: '',
     frequency: '',
     duration: '',
     instructions: '',
   };
+}
+
+function isMedicine(value: unknown): value is Medicine {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const medicine = value as Record<string, unknown>;
+  return ['_id', 'medicineName', 'dosage', 'frequency', 'duration', 'instructions', 'createdAt']
+    .every(field => typeof medicine[field] === 'string') &&
+    (medicine.source === 'inventory' || medicine.source === 'other') &&
+    (typeof medicine.inventoryItemId === 'string' || medicine.inventoryItemId === null) &&
+    (typeof medicine.quantityToDispense === 'number' || medicine.quantityToDispense === null) &&
+    typeof medicine.inventoryUnit === 'string' &&
+    typeof medicine.unitPrice === 'number' &&
+    typeof medicine.lineTotal === 'number';
+}
+
+function isInventoryOption(value: unknown): value is InventoryOption {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  return typeof item.id === 'string' &&
+    typeof item.name === 'string' &&
+    typeof item.quantity === 'number' &&
+    typeof item.unit === 'string' &&
+    typeof item.sellingPrice === 'number' &&
+    typeof item.category === 'string';
 }
 
 function toPatient(a: Appointment): Patient {
@@ -142,37 +189,74 @@ export default function PatientManagementPage() {
   const [deleteError, setDeleteError] = useState('');
   const [medicinePatient, setMedicinePatient] = useState<Patient | null>(null);
   const [medicines, setMedicines] = useState<Medicine[]>([]);
+  const [editingMedicine, setEditingMedicine] = useState<Medicine | null>(null);
+  const [inventoryItems, setInventoryItems] = useState<InventoryOption[]>([]);
   const [medicineForm, setMedicineForm] = useState<MedicineFormData>(emptyMedicineForm);
   const [medicineLoadError, setMedicineLoadError] = useState('');
   const [medicineFormError, setMedicineFormError] = useState('');
   const [isLoadingMedicines, setIsLoadingMedicines] = useState(false);
+  const [isLoadingInventory, setIsLoadingInventory] = useState(false);
   const [isSavingMedicine, setIsSavingMedicine] = useState(false);
   const medicineRequestId = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
+    let retryTimer: number | undefined;
+    let requestTimeout: number | undefined;
+    let controller: AbortController | null = null;
+    let consecutiveFailures = 0;
+
     async function loadPatients() {
+      controller = new AbortController();
       try {
-        const res = await fetch('/api/appointments', { cache: 'no-store' });
-        if (!res.ok) throw new Error('Failed to load patients');
+        requestTimeout = window.setTimeout(() => controller?.abort(), 15000);
+        const res = await fetch('/api/appointments', {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (res.status === 401 || res.status === 403) {
+          throw new Error('Your session has expired. Please sign in again.');
+        }
+        if (!res.ok) {
+          throw new Error(`Could not load patients (server returned ${res.status}).`);
+        }
         const data: Appointment[] = await res.json();
         if (!cancelled) {
           setPatients(data.map(toPatient));
           setError(null);
         }
+        consecutiveFailures = 0;
       } catch (err) {
-        if (!cancelled) setError('Could not load patients. Please try again.');
-        console.error(err);
+        if (!cancelled) {
+          consecutiveFailures += 1;
+          setError(
+            err instanceof DOMException && err.name === 'AbortError'
+              ? 'The clinic server took too long to respond. Retrying shortly.'
+              : err instanceof TypeError
+                ? 'Could not reach the clinic server. Check that the app is running and your connection is available.'
+                : err instanceof Error
+                  ? err.message
+                  : 'Could not load patients. Please try again.'
+          );
+        }
       } finally {
-        if (!cancelled) setIsLoading(false);
+        if (requestTimeout !== undefined) window.clearTimeout(requestTimeout);
+        if (!cancelled) {
+          setIsLoading(false);
+          const retryDelay = consecutiveFailures === 0
+            ? 6000
+            : Math.min(6000 * 2 ** Math.min(consecutiveFailures, 4), 60000);
+          retryTimer = window.setTimeout(() => void loadPatients(), retryDelay);
+        }
       }
     }
-    const initialLoadId = window.setTimeout(() => void loadPatients(), 0);
-    const intervalId = window.setInterval(() => void loadPatients(), 6000);
+
+    void loadPatients();
     return () => {
       cancelled = true;
-      window.clearTimeout(initialLoadId);
-      window.clearInterval(intervalId);
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+      if (requestTimeout !== undefined) window.clearTimeout(requestTimeout);
+      controller?.abort();
     };
   }, []);
 
@@ -216,10 +300,13 @@ export default function PatientManagementPage() {
     const requestId = ++medicineRequestId.current;
     setMedicinePatient(patient);
     setMedicines([]);
+    setEditingMedicine(null);
     setMedicineForm(emptyMedicineForm());
     setMedicineLoadError('');
     setMedicineFormError('');
     setIsLoadingMedicines(true);
+    setIsLoadingInventory(true);
+    setInventoryItems([]);
 
     async function loadMedicines() {
       try {
@@ -228,7 +315,10 @@ export default function PatientManagementPage() {
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error ?? 'Could not load medicines.');
-        if (requestId === medicineRequestId.current) setMedicines(result as Medicine[]);
+        if (!Array.isArray(result) || !result.every(isMedicine)) {
+          throw new Error('Received an invalid medicines response.');
+        }
+        if (requestId === medicineRequestId.current) setMedicines(result);
       } catch (loadError) {
         if (requestId === medicineRequestId.current) {
           setMedicineLoadError(loadError instanceof Error ? loadError.message : 'Could not load medicines.');
@@ -238,14 +328,62 @@ export default function PatientManagementPage() {
       }
     }
 
+    async function loadInventory() {
+      try {
+        const response = await fetch('/api/inventory', { cache: 'no-store' });
+        const result: unknown = await response.json();
+        if (!response.ok) {
+          const message = result && typeof result === 'object' && 'error' in result
+            ? result.error
+            : 'Could not load clinic inventory.';
+          throw new Error(typeof message === 'string' ? message : 'Could not load clinic inventory.');
+        }
+        if (!Array.isArray(result) || !result.every(isInventoryOption)) {
+          throw new Error('Received an invalid inventory response.');
+        }
+        if (requestId === medicineRequestId.current) {
+          setInventoryItems(result.filter(item => item.category === 'Medications'));
+        }
+      } catch (loadError) {
+        if (requestId === medicineRequestId.current) {
+          setMedicineFormError(loadError instanceof Error ? loadError.message : 'Could not load clinic inventory.');
+        }
+      } finally {
+        if (requestId === medicineRequestId.current) setIsLoadingInventory(false);
+      }
+    }
+
     void loadMedicines();
+    void loadInventory();
   }
 
   function closeMedicineManager() {
     if (isSavingMedicine) return;
     medicineRequestId.current += 1;
     setMedicinePatient(null);
+    setEditingMedicine(null);
     setMedicineLoadError('');
+    setMedicineFormError('');
+  }
+
+  function editSavedMedicine(medicine: Medicine) {
+    setEditingMedicine(medicine);
+    setMedicineForm({
+      medicineName: medicine.medicineName,
+      source: medicine.source,
+      inventoryItemId: medicine.inventoryItemId ?? '',
+      quantityToDispense: medicine.quantityToDispense?.toString() ?? '',
+      dosage: medicine.dosage,
+      frequency: medicine.frequency,
+      duration: medicine.duration,
+      instructions: medicine.instructions,
+    });
+    setMedicineFormError('');
+  }
+
+  function cancelMedicineEdit() {
+    setEditingMedicine(null);
+    setMedicineForm(emptyMedicineForm());
     setMedicineFormError('');
   }
 
@@ -254,20 +392,70 @@ export default function PatientManagementPage() {
     if (!medicinePatient) return;
 
     setMedicineFormError('');
+    const selectedItem = inventoryItems.find(item => item.id === medicineForm.inventoryItemId);
+    const quantity = Number(medicineForm.quantityToDispense);
+    const alreadyDispensed = editingMedicine?.source === 'inventory' &&
+      editingMedicine.inventoryItemId === selectedItem?.id
+      ? editingMedicine.quantityToDispense ?? 0
+      : 0;
+    if (medicineForm.source === 'inventory' &&
+      (!selectedItem || !Number.isInteger(quantity) || quantity < 1)) {
+      setMedicineFormError('Select an inventory medicine and enter a whole-number quantity to dispense.');
+      return;
+    }
+    if (medicineForm.source === 'inventory' && selectedItem && quantity > selectedItem.quantity + alreadyDispensed) {
+      setMedicineFormError(`Only ${selectedItem.quantity + alreadyDispensed} ${selectedItem.unit} available for this prescription. Reduce the quantity or choose “Other”.`);
+      return;
+    }
+    if (medicineForm.source === 'other' && !medicineForm.medicineName.trim()) {
+      setMedicineFormError('Medicine name is required.');
+      return;
+    }
     setIsSavingMedicine(true);
     try {
+      const medicineUrl = `/api/appointments/${encodeURIComponent(medicinePatient.id)}/medicines`;
       const response = await fetch(
-        `/api/appointments/${encodeURIComponent(medicinePatient.id)}/medicines`,
+        editingMedicine
+          ? `${medicineUrl}/${encodeURIComponent(editingMedicine._id)}`
+          : medicineUrl,
         {
-          method: 'POST',
+          method: editingMedicine ? 'PATCH' : 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(medicineForm),
+          body: JSON.stringify({
+            ...medicineForm,
+            medicineName: medicineForm.source === 'inventory' ? selectedItem?.name : medicineForm.medicineName,
+            inventoryItemId: medicineForm.source === 'inventory' ? medicineForm.inventoryItemId : '',
+            quantityToDispense: medicineForm.source === 'inventory' ? quantity : null,
+          }),
         }
       );
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? 'Could not save medicine.');
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        const message = result && typeof result === 'object' && 'error' in result
+          ? result.error
+          : 'Could not save medicine.';
+        throw new Error(typeof message === 'string' ? message : 'Could not save medicine.');
+      }
+      if (!isMedicine(result)) throw new Error('Received an invalid medicine response.');
 
-      setMedicines(current => [result as Medicine, ...current]);
+      setMedicines(current => editingMedicine
+        ? current.map(medicine => medicine._id === result._id ? result : medicine)
+        : [result, ...current]);
+      if (medicineForm.source === 'inventory' && selectedItem) {
+        setInventoryItems(current => current.map(item => {
+          let stockChange = 0;
+          if (editingMedicine?.source === 'inventory' && editingMedicine.inventoryItemId === item.id) {
+            stockChange += editingMedicine.quantityToDispense ?? 0;
+          }
+          if (selectedItem.id === item.id) stockChange -= quantity;
+          return stockChange === 0 ? item : { ...item, quantity: item.quantity + stockChange };
+        }));
+      } else if (editingMedicine?.source === 'inventory' && editingMedicine.inventoryItemId) {
+        setInventoryItems(current => current.map(item => item.id === editingMedicine.inventoryItemId
+          ? { ...item, quantity: item.quantity + (editingMedicine.quantityToDispense ?? 0) }
+          : item));
+      }
+      setEditingMedicine(null);
       setMedicineForm(emptyMedicineForm());
     } catch (saveError) {
       setMedicineFormError(
@@ -318,7 +506,7 @@ export default function PatientManagementPage() {
         </div>
       </div>
 
-      {error && <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
+      {error && <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
 
       {medicinePatient && (
         <div
@@ -360,7 +548,9 @@ export default function PatientManagementPage() {
                     <Pill className="h-5 w-5" />
                   </span>
                   <div>
-                    <h3 className="text-sm font-semibold text-slate-900">Add medicine</h3>
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      {editingMedicine ? 'Edit medicine' : 'Add medicine'}
+                    </h3>
                     <p className="text-xs text-slate-500">Enter details as prescribed by the clinician.</p>
                   </div>
                 </div>
@@ -372,17 +562,72 @@ export default function PatientManagementPage() {
                     </div>
                   )}
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <label className="text-sm font-medium text-slate-700">
-                      Medicine name *
-                      <input
-                        required
-                        maxLength={120}
-                        value={medicineForm.medicineName}
-                        onChange={event => setMedicineForm({ ...medicineForm, medicineName: event.target.value })}
-                        placeholder="Medicine name"
-                        className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
-                      />
-                    </label>
+                    <MedicineSourceSelect
+                      value={medicineForm.source}
+                      onChange={source => {
+                        setMedicineForm(current => ({
+                          ...current,
+                          source,
+                          medicineName: '',
+                          inventoryItemId: '',
+                          quantityToDispense: '',
+                        }));
+                        setMedicineFormError('');
+                      }}
+                    />
+                    {medicineForm.source === 'inventory' ? (
+                      <>
+                        <MedicineInventorySearch
+                          items={inventoryItems}
+                          value={medicineForm.medicineName}
+                          selectedItemId={medicineForm.inventoryItemId}
+                          isLoading={isLoadingInventory}
+                          onSearchChange={value => {
+                            setMedicineForm(current => ({
+                              ...current,
+                              medicineName: value,
+                              inventoryItemId: '',
+                              quantityToDispense: '',
+                            }));
+                            setMedicineFormError('');
+                          }}
+                          onSelectItem={item => {
+                            setMedicineForm(current => ({
+                              ...current,
+                              medicineName: item.name,
+                              inventoryItemId: item.id,
+                            }));
+                            setMedicineFormError('');
+                          }}
+                        />
+                        {medicineForm.inventoryItemId && (
+                          <label className="text-sm font-medium text-slate-700">
+                            Quantity to dispense *
+                            <input
+                              required
+                              type="number"
+                              min={1}
+                              step={1}
+                              value={medicineForm.quantityToDispense}
+                              onChange={event => setMedicineForm({ ...medicineForm, quantityToDispense: event.target.value })}
+                              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-800 shadow-sm outline-none transition placeholder:text-slate-400 hover:border-indigo-200 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
+                            />
+                          </label>
+                        )}
+                      </>
+                    ) : (
+                      <label className="text-sm font-medium text-slate-700">
+                        Medicine name *
+                        <input
+                          required
+                          maxLength={120}
+                          value={medicineForm.medicineName}
+                          onChange={event => setMedicineForm({ ...medicineForm, medicineName: event.target.value })}
+                          placeholder="Medicine name"
+                          className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
+                        />
+                      </label>
+                    )}
                     <label className="text-sm font-medium text-slate-700">
                       Dosage *
                       <input
@@ -428,14 +673,24 @@ export default function PatientManagementPage() {
                       />
                     </label>
                   </div>
-                  <div className="flex justify-end">
+                  <div className="flex justify-end gap-2">
+                    {editingMedicine && (
+                      <button
+                        type="button"
+                        disabled={isSavingMedicine}
+                        onClick={cancelMedicineEdit}
+                        className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
+                      >
+                        Cancel edit
+                      </button>
+                    )}
                     <button
                       type="submit"
                       disabled={isSavingMedicine}
                       className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {isSavingMedicine ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-                      {isSavingMedicine ? 'Saving...' : 'Save medicine'}
+                      {isSavingMedicine ? 'Saving...' : editingMedicine ? 'Save changes' : 'Save medicine'}
                     </button>
                   </div>
                 </form>
@@ -472,6 +727,11 @@ export default function PatientManagementPage() {
                           </span>
                           <div className="min-w-0 flex-1">
                             <h4 className="font-semibold text-slate-900">{medicine.medicineName}</h4>
+                            <p className="mt-0.5 text-xs font-medium text-indigo-700">
+                              {medicine.source === 'inventory'
+                                ? `Our inventory · ${medicine.quantityToDispense ?? 0} ${medicine.inventoryUnit} · ₹${medicine.lineTotal.toFixed(2)}`
+                                : 'Other · not billed'}
+                            </p>
                             <p className="mt-1 text-sm text-slate-600">
                               {medicine.dosage} <span className="text-slate-300">·</span> {medicine.frequency}
                               <span className="text-slate-300"> · </span>{medicine.duration}
@@ -482,6 +742,14 @@ export default function PatientManagementPage() {
                               </p>
                             )}
                           </div>
+                          <button
+                            type="button"
+                            onClick={() => editSavedMedicine(medicine)}
+                            aria-label={`Edit ${medicine.medicineName}`}
+                            className="inline-flex shrink-0 items-center justify-center rounded-lg p-2 text-indigo-600 transition hover:bg-indigo-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
                         </div>
                       </article>
                     ))}
@@ -553,16 +821,21 @@ export default function PatientManagementPage() {
         })}
       </div>
 
-      {/* Category pills */}
-      <div className="mb-6 flex flex-wrap gap-2">
-        {categories.map(c => (
-          <button key={c} onClick={() => setActiveCategory(c)}
-            className={`rounded-full px-4 py-1.5 text-sm font-medium transition ${c === activeCategory
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`}>
-            {c}
-          </button>
-        ))}
+      <div className="mb-6">
+        <label htmlFor="patient-department-filter" className="mb-1.5 block text-sm font-medium text-slate-700">
+          Department
+        </label>
+        <select
+          id="patient-department-filter"
+          value={activeCategory}
+          onChange={event => setActiveCategory(event.target.value)}
+          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 shadow-sm focus:border-indigo-400 focus:outline-none focus:ring-4 focus:ring-indigo-500/10 sm:w-72"
+        >
+          <option value="All">All departments</option>
+          {categories.slice(1).map(category => (
+            <option key={category} value={category}>{category}</option>
+          ))}
+        </select>
       </div>
 
       {/* Table section */}

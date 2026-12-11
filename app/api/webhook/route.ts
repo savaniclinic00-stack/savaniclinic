@@ -181,18 +181,6 @@ async function handleStep(from: string, input: string, session: ISession) {
 
     case 'ASK_SYMPTOMS': {
       session.data.symptoms = /^skip$/i.test(input) ? 'Not provided' : input;
-      session.step = 'ASK_INSURANCE';
-      await saveSession(session);
-
-      await sendWhatsAppButtons(from, 'Do you have insurance coverage?', [
-        { id: 'Yes', title: 'Yes' },
-        { id: 'No', title: 'No' },
-      ]);
-      break;
-    }
-
-    case 'ASK_INSURANCE': {
-      const hasInsurance = /^y/i.test(input) ? 'Yes' : 'No';
       const { data } = session;
 
       if (!data.department) {
@@ -227,14 +215,13 @@ async function handleStep(from: string, input: string, session: ISession) {
         preferredDate: data.preferredDate,
         preferredTime: data.preferredTime,
         symptoms: data.symptoms,
-        hasInsurance,
         status: 'Confirmed',
         bookingSource: 'WhatsApp',
         price: service?.price ?? 0,
       });
 
       // Conversation finished — remove the session so a future message
-      // starts a fresh booking rather than resuming ASK_INSURANCE.
+      // starts a fresh booking.
       await Session.deleteOne({ phoneNumber: from });
 
       await sendWhatsAppText(

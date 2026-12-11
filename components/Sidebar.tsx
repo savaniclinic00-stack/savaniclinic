@@ -8,6 +8,7 @@ import {
   BarChart3,
   FileText,
   IndianRupee,
+  ReceiptText,
   Stethoscope,
   Menu,
   X,
@@ -15,12 +16,14 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { useState } from 'react';
+import SignOutButton from '@/components/SignOutButton';
 
 const navItems = [
   { icon: BarChart3, label: 'Statistics', href: '/' },
   { icon: UserPlus, label: 'Patients', href: '/patients' },
   { icon: CalendarCheck, label: 'Scheduled Visits', href: '/visits' },
   { icon: FileText, label: 'Reports', href: '/reports' },
+  { icon: ReceiptText, label: 'Billing', href: '/billing' },
   { icon: IndianRupee, label: 'Price', href: '/price' },
   { icon: Package, label: 'Inventory', href: '/inventory' },
   { icon: UsersRound, label: 'Receptionists', href: '/receptionists' },
@@ -119,11 +122,12 @@ export default function Sidebar() {
         </nav>
 
         {/* Footer */}
-        <div className="border-t border-slate-100 p-4">
-          <div className="rounded-xl bg-slate-50 px-3 py-2.5">
+        <div className="flex items-center justify-between gap-2 border-t border-slate-100 p-4">
+          <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2.5">
             <p className="text-xs font-medium text-slate-600">Doctor workspace</p>
             <p className="text-[11px] text-slate-400">Manage clinic access</p>
           </div>
+          <SignOutButton />
         </div>
       </aside>
     </>

@@ -1,10 +1,10 @@
 import { IAppointment } from '../models/Appointments';
 
 export interface ReportDefinition {
-  id: 'bookings' | 'department-demand' | 'insurance' | 'revenue';
+  id: 'bookings' | 'department-demand' | 'revenue';
   title: string;
   description: string;
-  type: 'Bookings' | 'Insurance' | 'Financial';
+  type: 'Bookings' | 'Financial';
   filename: string;
 }
 
@@ -22,13 +22,6 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     description: 'Which departments patients are requesting most via WhatsApp',
     type: 'Bookings',
     filename: 'department-demand-report.csv',
-  },
-  {
-    id: 'insurance',
-    title: 'Insurance Coverage Report',
-    description: 'Share of bookings made with vs. without insurance, by department',
-    type: 'Insurance',
-    filename: 'insurance-coverage-report.csv',
   },
   {
     id: 'revenue',
@@ -52,7 +45,7 @@ function toCsv(headers: string[], rows: (string | number)[][]): string {
 
 export function buildBookingsCsv(appointments: IAppointment[]): string {
   return toCsv(
-    ['Patient Name', 'Phone', 'Patient Type', 'Department', 'Assigned Doctor', 'Date', 'Time', 'Status', 'Has Insurance', 'Price'],
+    ['Patient Name', 'Phone', 'Patient Type', 'Department', 'Assigned Doctor', 'Date', 'Time', 'Status', 'Price'],
     appointments.map((a) => [
       a.patientName,
       a.phoneNumber,
@@ -62,7 +55,6 @@ export function buildBookingsCsv(appointments: IAppointment[]): string {
       a.preferredDate,
       a.preferredTime,
       a.status,
-      a.hasInsurance,
       a.price,
     ])
   );
@@ -73,22 +65,6 @@ export function buildDepartmentDemandCsv(appointments: IAppointment[]): string {
   for (const a of appointments) counts.set(a.department, (counts.get(a.department) ?? 0) + 1);
   const rows = [...counts.entries()].sort((a, b) => b[1] - a[1]);
   return toCsv(['Department', 'Bookings'], rows);
-}
-
-export function buildInsuranceCsv(appointments: IAppointment[]): string {
-  const byDept = new Map<string, { insured: number; uninsured: number }>();
-  for (const a of appointments) {
-    const entry = byDept.get(a.department) ?? { insured: 0, uninsured: 0 };
-    if (a.hasInsurance === 'Yes') entry.insured += 1;
-    else entry.uninsured += 1;
-    byDept.set(a.department, entry);
-  }
-  const rows = [...byDept.entries()].map(([dept, v]) => {
-    const total = v.insured + v.uninsured;
-    const pct = total > 0 ? Math.round((v.insured / total) * 100) : 0;
-    return [dept, v.insured, v.uninsured, `${pct}%`];
-  });
-  return toCsv(['Department', 'Insured', 'Not Insured', 'Insured %'], rows);
 }
 
 export function buildRevenueCsv(appointments: IAppointment[]): string {
@@ -114,8 +90,6 @@ export function buildReportCsv(reportId: ReportDefinition['id'], appointments: I
       return buildBookingsCsv(appointments);
     case 'department-demand':
       return buildDepartmentDemandCsv(appointments);
-    case 'insurance':
-      return buildInsuranceCsv(appointments);
     case 'revenue':
       return buildRevenueCsv(appointments);
   }

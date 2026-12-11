@@ -6,8 +6,7 @@ export type BookingStep =
   | 'ASK_NAME'
   | 'ASK_DATE'
   | 'ASK_TIME'
-  | 'ASK_SYMPTOMS'
-  | 'ASK_INSURANCE';
+  | 'ASK_SYMPTOMS';
 
 export interface SessionData {
   patientType?: string;
@@ -16,7 +15,6 @@ export interface SessionData {
   preferredDate?: string;
   preferredTime?: string;
   symptoms?: string;
-  hasInsurance?: string;
 }
 
 export interface ISession extends Document {

@@ -146,7 +146,6 @@ export default async function PatientDetailPage({
                 rbs: patient.rbs ?? '',
                 spo2: patient.spo2 ?? '',
                 investigationFindings: patient.investigationFindings ?? '',
-                hasInsurance: patient.hasInsurance ?? 'No',
                 status: patient.status ?? 'Confirmed',
                 price: String(patient.price ?? 0),
               }}
@@ -167,7 +166,6 @@ export default async function PatientDetailPage({
               <Detail label="Visit date" value={patient.preferredDate} />
               <Detail label="Visit time" value={patient.preferredTime} />
               <Detail label="Assigned doctor" value={patient.assignedDoctor} />
-              <Detail label="Insurance" value={patient.hasInsurance} />
               <Detail label="Price" value={patient.price} />
             </dl>
           </section>

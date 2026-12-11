@@ -41,7 +41,6 @@ export async function PATCH(
       'rbs',
       'spo2',
       'investigationFindings',
-      'hasInsurance',
       'status',
       'price',
     ] as const;
