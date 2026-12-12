@@ -7,6 +7,7 @@ import Bill from '@/models/Bill';
 import type { IInventoryItem } from '@/models/InventoryItem';
 import { authorizeRoles } from '@/lib/auth';
 import { returnInventoryStock, takeInventoryStock } from '@/lib/inventory-stock';
+import { calculateQuantityToDispense, isPositiveFiniteNumber } from '@/lib/medicine-prescription';
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -76,14 +77,13 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
     if (source !== 'inventory' && source !== 'other') {
       return NextResponse.json({ error: 'Choose Our inventory or Other.' }, { status: 400 });
     }
-    const requiredFields = ['dosage', 'frequency', 'duration'] as const;
-    for (const field of requiredFields) {
-      if (typeof data[field] !== 'string' || !data[field].trim()) {
-        return NextResponse.json(
-          { error: `${field} is required` },
-          { status: 400 }
-        );
-      }
+    if (!isPositiveFiniteNumber(data.dosage) ||
+      !isPositiveFiniteNumber(data.frequency) ||
+      !isPositiveFiniteNumber(data.duration)) {
+      return NextResponse.json(
+        { error: 'Dosage, frequency, and duration must be positive numbers.' },
+        { status: 400 }
+      );
     }
 
     let inventoryItem: IInventoryItem | null = null;
@@ -95,22 +95,28 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
     let medicineName = typeof data.medicineName === 'string' ? data.medicineName.trim() : '';
 
     if (source === 'inventory') {
+      const suggestedQuantity = calculateQuantityToDispense(
+        data.dosage,
+        data.frequency,
+        data.duration
+      );
+      const requestedQuantity = data.quantityToDispense ?? suggestedQuantity;
       if (typeof data.inventoryItemId !== 'string' || !Types.ObjectId.isValid(data.inventoryItemId) ||
-        typeof data.quantityToDispense !== 'number' || !Number.isInteger(data.quantityToDispense) ||
-        data.quantityToDispense < 1) {
+        typeof requestedQuantity !== 'number' || !Number.isInteger(requestedQuantity) ||
+        requestedQuantity < 1) {
         return NextResponse.json(
-          { error: 'Select an in-stock medicine and enter a whole-number quantity to dispense.' },
+          { error: 'Select an in-stock medicine and use a valid whole-number quantity to dispense.' },
           { status: 400 }
         );
       }
 
-      const stockResult = await takeInventoryStock(data.inventoryItemId, data.quantityToDispense);
+      const stockResult = await takeInventoryStock(data.inventoryItemId, requestedQuantity);
       if (!stockResult.item) {
         return NextResponse.json({ error: stockResult.error }, { status: stockResult.status });
       }
       inventoryItem = stockResult.item;
       inventoryItemId = inventoryItem._id;
-      quantityToDispense = data.quantityToDispense;
+      quantityToDispense = requestedQuantity;
       inventoryUnit = inventoryItem.unit;
       unitPrice = inventoryItem.sellingPrice;
       lineTotal = Number((unitPrice * quantityToDispense).toFixed(2));

@@ -7,6 +7,7 @@ import PatientRegistrationForm, { type PatientRegistrationData } from '@/compone
 import PatientQueue from '@/components/PatientQueue';
 import MedicineInventorySearch from '@/components/MedicineInventorySearch';
 import MedicineSourceSelect from '@/components/MedicineSourceSelect';
+import { calculateQuantityToDispense } from '@/lib/medicine-prescription';
 import {
   Filter, CheckCircle, Clock, Search, Loader2, Plus, X, Trash2, AlertTriangle, Pencil,
   Users, Eye, Pill,
@@ -73,9 +74,9 @@ interface Patient {
 interface Medicine {
   _id: string;
   medicineName: string;
-  dosage: string;
-  frequency: string;
-  duration: string;
+  dosage: number | string;
+  frequency: number | string;
+  duration: number | string;
   instructions: string;
   source: 'inventory' | 'other';
   inventoryItemId: string | null;
@@ -125,8 +126,10 @@ function emptyMedicineForm(): MedicineFormData {
 function isMedicine(value: unknown): value is Medicine {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const medicine = value as Record<string, unknown>;
-  return ['_id', 'medicineName', 'dosage', 'frequency', 'duration', 'instructions', 'createdAt']
+  return ['_id', 'medicineName', 'instructions', 'createdAt']
     .every(field => typeof medicine[field] === 'string') &&
+    ['dosage', 'frequency', 'duration']
+      .every(field => typeof medicine[field] === 'number' || typeof medicine[field] === 'string') &&
     (medicine.source === 'inventory' || medicine.source === 'other') &&
     (typeof medicine.inventoryItemId === 'string' || medicine.inventoryItemId === null) &&
     (typeof medicine.quantityToDispense === 'number' || medicine.quantityToDispense === null) &&
@@ -192,6 +195,7 @@ export default function PatientManagementPage() {
   const [editingMedicine, setEditingMedicine] = useState<Medicine | null>(null);
   const [inventoryItems, setInventoryItems] = useState<InventoryOption[]>([]);
   const [medicineForm, setMedicineForm] = useState<MedicineFormData>(emptyMedicineForm);
+  const [quantityCustomized, setQuantityCustomized] = useState(false);
   const [medicineLoadError, setMedicineLoadError] = useState('');
   const [medicineFormError, setMedicineFormError] = useState('');
   const [isLoadingMedicines, setIsLoadingMedicines] = useState(false);
@@ -302,6 +306,7 @@ export default function PatientManagementPage() {
     setMedicines([]);
     setEditingMedicine(null);
     setMedicineForm(emptyMedicineForm());
+    setQuantityCustomized(false);
     setMedicineLoadError('');
     setMedicineFormError('');
     setIsLoadingMedicines(true);
@@ -368,14 +373,23 @@ export default function PatientManagementPage() {
 
   function editSavedMedicine(medicine: Medicine) {
     setEditingMedicine(medicine);
+    const suggestedQuantity = calculateQuantityToDispense(
+      Number(medicine.dosage),
+      Number(medicine.frequency),
+      Number(medicine.duration)
+    );
+    setQuantityCustomized(
+      medicine.source === 'inventory' &&
+      medicine.quantityToDispense !== suggestedQuantity
+    );
     setMedicineForm({
       medicineName: medicine.medicineName,
       source: medicine.source,
       inventoryItemId: medicine.inventoryItemId ?? '',
       quantityToDispense: medicine.quantityToDispense?.toString() ?? '',
-      dosage: medicine.dosage,
-      frequency: medicine.frequency,
-      duration: medicine.duration,
+      dosage: Number.isFinite(Number(medicine.dosage)) ? String(medicine.dosage) : '',
+      frequency: Number.isFinite(Number(medicine.frequency)) ? String(medicine.frequency) : '',
+      duration: Number.isFinite(Number(medicine.duration)) ? String(medicine.duration) : '',
       instructions: medicine.instructions,
     });
     setMedicineFormError('');
@@ -384,7 +398,22 @@ export default function PatientManagementPage() {
   function cancelMedicineEdit() {
     setEditingMedicine(null);
     setMedicineForm(emptyMedicineForm());
+    setQuantityCustomized(false);
     setMedicineFormError('');
+  }
+
+  function updatePrescriptionNumber(field: 'dosage' | 'frequency' | 'duration', value: string) {
+    setMedicineForm(current => {
+      const updated = { ...current, [field]: value };
+      if (!quantityCustomized) {
+        updated.quantityToDispense = calculateQuantityToDispense(
+          Number(updated.dosage),
+          Number(updated.frequency),
+          Number(updated.duration)
+        )?.toString() ?? '';
+      }
+      return updated;
+    });
   }
 
   async function handleAddMedicine(event: FormEvent<HTMLFormElement>) {
@@ -425,7 +454,12 @@ export default function PatientManagementPage() {
             ...medicineForm,
             medicineName: medicineForm.source === 'inventory' ? selectedItem?.name : medicineForm.medicineName,
             inventoryItemId: medicineForm.source === 'inventory' ? medicineForm.inventoryItemId : '',
-            quantityToDispense: medicineForm.source === 'inventory' ? quantity : null,
+            quantityToDispense: medicineForm.source === 'inventory'
+              ? quantityCustomized ? quantity : undefined
+              : null,
+            dosage: Number(medicineForm.dosage),
+            frequency: Number(medicineForm.frequency),
+            duration: Number(medicineForm.duration),
           }),
         }
       );
@@ -457,6 +491,7 @@ export default function PatientManagementPage() {
       }
       setEditingMedicine(null);
       setMedicineForm(emptyMedicineForm());
+      setQuantityCustomized(false);
     } catch (saveError) {
       setMedicineFormError(
         saveError instanceof Error ? saveError.message : 'Could not save medicine.'
@@ -572,6 +607,7 @@ export default function PatientManagementPage() {
                           inventoryItemId: '',
                           quantityToDispense: '',
                         }));
+                        setQuantityCustomized(false);
                         setMedicineFormError('');
                       }}
                     />
@@ -589,6 +625,7 @@ export default function PatientManagementPage() {
                               inventoryItemId: '',
                               quantityToDispense: '',
                             }));
+                            setQuantityCustomized(false);
                             setMedicineFormError('');
                           }}
                           onSelectItem={item => {
@@ -597,6 +634,7 @@ export default function PatientManagementPage() {
                               medicineName: item.name,
                               inventoryItemId: item.id,
                             }));
+                            setQuantityCustomized(false);
                             setMedicineFormError('');
                           }}
                         />
@@ -609,9 +647,19 @@ export default function PatientManagementPage() {
                               min={1}
                               step={1}
                               value={medicineForm.quantityToDispense}
-                              onChange={event => setMedicineForm({ ...medicineForm, quantityToDispense: event.target.value })}
+                              onChange={event => {
+                                setMedicineForm({ ...medicineForm, quantityToDispense: event.target.value });
+                                setQuantityCustomized(true);
+                              }}
                               className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-800 shadow-sm outline-none transition placeholder:text-slate-400 hover:border-indigo-200 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
                             />
+                            <span className="mt-1 block text-xs font-normal text-slate-500">
+                              Suggested: {calculateQuantityToDispense(
+                                Number(medicineForm.dosage),
+                                Number(medicineForm.frequency),
+                                Number(medicineForm.duration)
+                              ) ?? 'Enter dosage, frequency, and duration'} (dosage × frequency × duration, rounded up)
+                            </span>
                           </label>
                         )}
                       </>
@@ -632,10 +680,12 @@ export default function PatientManagementPage() {
                       Dosage *
                       <input
                         required
-                        maxLength={120}
+                        type="number"
+                        min="0.01"
+                        step="any"
                         value={medicineForm.dosage}
-                        onChange={event => setMedicineForm({ ...medicineForm, dosage: event.target.value })}
-                        placeholder="As prescribed"
+                        onChange={event => updatePrescriptionNumber('dosage', event.target.value)}
+                        placeholder="Amount per dose"
                         className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
                       />
                     </label>
@@ -643,21 +693,25 @@ export default function PatientManagementPage() {
                       Frequency *
                       <input
                         required
-                        maxLength={120}
+                        type="number"
+                        min="0.01"
+                        step="any"
                         value={medicineForm.frequency}
-                        onChange={event => setMedicineForm({ ...medicineForm, frequency: event.target.value })}
-                        placeholder="As prescribed"
+                        onChange={event => updatePrescriptionNumber('frequency', event.target.value)}
+                        placeholder="Doses per day"
                         className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
                       />
                     </label>
                     <label className="text-sm font-medium text-slate-700">
-                      Duration *
+                      Duration (in days) *
                       <input
                         required
-                        maxLength={120}
+                        type="number"
+                        min="0.01"
+                        step="any"
                         value={medicineForm.duration}
-                        onChange={event => setMedicineForm({ ...medicineForm, duration: event.target.value })}
-                        placeholder="As prescribed"
+                        onChange={event => updatePrescriptionNumber('duration', event.target.value)}
+                        placeholder="Number of days"
                         className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
                       />
                     </label>

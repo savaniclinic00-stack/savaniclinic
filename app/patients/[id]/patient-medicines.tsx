@@ -4,13 +4,14 @@ import { FormEvent, useEffect, useState } from 'react';
 import { AlertTriangle, Eye, EyeOff, Loader2, Pencil, Pill, Plus, Trash2, X } from 'lucide-react';
 import MedicineInventorySearch from '@/components/MedicineInventorySearch';
 import MedicineSourceSelect from '@/components/MedicineSourceSelect';
+import { calculateQuantityToDispense } from '@/lib/medicine-prescription';
 
 interface Medicine {
   _id: string;
   medicineName: string;
-  dosage: string;
-  frequency: string;
-  duration: string;
+  dosage: number | string;
+  frequency: number | string;
+  duration: number | string;
   instructions: string;
   source: 'inventory' | 'other';
   inventoryItemId: string | null;
@@ -56,8 +57,10 @@ const emptyMedicineForm: MedicineFormData = {
 function isMedicine(value: unknown): value is Medicine {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const medicine = value as Record<string, unknown>;
-  return ['_id', 'medicineName', 'dosage', 'frequency', 'duration', 'instructions', 'createdAt']
+  return ['_id', 'medicineName', 'instructions', 'createdAt']
     .every(field => typeof medicine[field] === 'string') &&
+    ['dosage', 'frequency', 'duration']
+      .every(field => typeof medicine[field] === 'number' || typeof medicine[field] === 'string') &&
     (medicine.source === 'inventory' || medicine.source === 'other') &&
     (typeof medicine.inventoryItemId === 'string' || medicine.inventoryItemId === null) &&
     (typeof medicine.quantityToDispense === 'number' || medicine.quantityToDispense === null) &&
@@ -93,6 +96,7 @@ export default function PatientMedicines({
   const [isOpen, setIsOpen] = useState(false);
   const [editingMedicine, setEditingMedicine] = useState<Medicine | null>(null);
   const [form, setForm] = useState(emptyMedicineForm);
+  const [quantityCustomized, setQuantityCustomized] = useState(false);
   const [formError, setFormError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [medicineToDelete, setMedicineToDelete] = useState<Medicine | null>(null);
@@ -158,6 +162,7 @@ export default function PatientMedicines({
   function openAddForm() {
     setEditingMedicine(null);
     setForm(emptyMedicineForm);
+    setQuantityCustomized(false);
     setFormError('');
     setIsOpen(true);
     void loadInventory();
@@ -174,19 +179,42 @@ export default function PatientMedicines({
 
   function openEditForm(medicine: Medicine) {
     setEditingMedicine(medicine);
+    const suggestedQuantity = calculateQuantityToDispense(
+      Number(medicine.dosage),
+      Number(medicine.frequency),
+      Number(medicine.duration)
+    );
+    setQuantityCustomized(
+      medicine.source === 'inventory' &&
+      medicine.quantityToDispense !== suggestedQuantity
+    );
     setForm({
       medicineName: medicine.medicineName,
       source: medicine.source,
       inventoryItemId: medicine.inventoryItemId ?? '',
       quantityToDispense: medicine.quantityToDispense?.toString() ?? '',
-      dosage: medicine.dosage,
-      frequency: medicine.frequency,
-      duration: medicine.duration,
+      dosage: Number.isFinite(Number(medicine.dosage)) ? String(medicine.dosage) : '',
+      frequency: Number.isFinite(Number(medicine.frequency)) ? String(medicine.frequency) : '',
+      duration: Number.isFinite(Number(medicine.duration)) ? String(medicine.duration) : '',
       instructions: medicine.instructions,
     });
     setFormError('');
     setIsOpen(true);
     void loadInventory();
+  }
+
+  function updatePrescriptionNumber(field: 'dosage' | 'frequency' | 'duration', value: string) {
+    setForm(current => {
+      const updated = { ...current, [field]: value };
+      if (!quantityCustomized) {
+        updated.quantityToDispense = calculateQuantityToDispense(
+          Number(updated.dosage),
+          Number(updated.frequency),
+          Number(updated.duration)
+        )?.toString() ?? '';
+      }
+      return updated;
+    });
   }
 
   async function saveMedicine(event: FormEvent<HTMLFormElement>) {
@@ -226,7 +254,12 @@ export default function PatientMedicines({
             ...form,
             medicineName: form.source === 'inventory' ? selectedItem?.name : form.medicineName,
             inventoryItemId: form.source === 'inventory' ? form.inventoryItemId : '',
-            quantityToDispense: form.source === 'inventory' ? quantity : null,
+            quantityToDispense: form.source === 'inventory'
+              ? quantityCustomized ? quantity : undefined
+              : null,
+            dosage: Number(form.dosage),
+            frequency: Number(form.frequency),
+            duration: Number(form.duration),
           }),
         }
       );
@@ -243,6 +276,7 @@ export default function PatientMedicines({
         ? current.map(medicine => medicine._id === result._id ? result : medicine)
         : [result, ...current]);
       setForm(emptyMedicineForm);
+      setQuantityCustomized(false);
       setEditingMedicine(null);
       setIsOpen(false);
     } catch (error) {
@@ -432,6 +466,7 @@ export default function PatientMedicines({
                       inventoryItemId: '',
                       quantityToDispense: '',
                     }));
+                    setQuantityCustomized(false);
                     setFormError('');
                   }}
                 />
@@ -449,6 +484,7 @@ export default function PatientMedicines({
                           inventoryItemId: '',
                           quantityToDispense: '',
                         }));
+                        setQuantityCustomized(false);
                         setFormError('');
                       }}
                       onSelectItem={item => {
@@ -457,6 +493,7 @@ export default function PatientMedicines({
                           medicineName: item.name,
                           inventoryItemId: item.id,
                         }));
+                        setQuantityCustomized(false);
                         setFormError('');
                       }}
                     />
@@ -469,9 +506,19 @@ export default function PatientMedicines({
                           min={1}
                           step={1}
                           value={form.quantityToDispense}
-                          onChange={event => setForm({ ...form, quantityToDispense: event.target.value })}
+                          onChange={event => {
+                            setForm({ ...form, quantityToDispense: event.target.value });
+                            setQuantityCustomized(true);
+                          }}
                           className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-800 shadow-sm outline-none transition placeholder:text-slate-400 hover:border-indigo-200 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
                         />
+                        <span className="mt-1 block text-xs font-normal text-slate-500">
+                          Suggested: {calculateQuantityToDispense(
+                            Number(form.dosage),
+                            Number(form.frequency),
+                            Number(form.duration)
+                          ) ?? 'Enter dosage, frequency, and duration'} (dosage × frequency × duration, rounded up)
+                        </span>
                       </label>
                     )}
                   </>
@@ -491,10 +538,12 @@ export default function PatientMedicines({
                   Dosage *
                   <input
                     required
-                    maxLength={120}
+                    type="number"
+                    min="0.01"
+                    step="any"
                     value={form.dosage}
-                    onChange={event => setForm({ ...form, dosage: event.target.value })}
-                    placeholder="As prescribed"
+                    onChange={event => updatePrescriptionNumber('dosage', event.target.value)}
+                    placeholder="Amount per dose"
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
                   />
                 </label>
@@ -502,21 +551,25 @@ export default function PatientMedicines({
                   Frequency *
                   <input
                     required
-                    maxLength={120}
+                    type="number"
+                    min="0.01"
+                    step="any"
                     value={form.frequency}
-                    onChange={event => setForm({ ...form, frequency: event.target.value })}
-                    placeholder="As prescribed"
+                    onChange={event => updatePrescriptionNumber('frequency', event.target.value)}
+                    placeholder="Doses per day"
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
                   />
                 </label>
                 <label className="text-sm font-medium text-slate-700">
-                  Duration *
+                  Duration (in days) *
                   <input
                     required
-                    maxLength={120}
+                    type="number"
+                    min="0.01"
+                    step="any"
                     value={form.duration}
-                    onChange={event => setForm({ ...form, duration: event.target.value })}
-                    placeholder="As prescribed"
+                    onChange={event => updatePrescriptionNumber('duration', event.target.value)}
+                    placeholder="Number of days"
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
                   />
                 </label>

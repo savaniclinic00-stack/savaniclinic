@@ -7,6 +7,7 @@ import Bill from '@/models/Bill';
 import InventoryItem from '@/models/InventoryItem';
 import { authorizeRoles } from '@/lib/auth';
 import { returnInventoryStock, takeInventoryStock } from '@/lib/inventory-stock';
+import { calculateQuantityToDispense, isPositiveFiniteNumber } from '@/lib/medicine-prescription';
 
 type RouteContext = { params: Promise<{ id: string; medicineId: string }> };
 
@@ -46,11 +47,13 @@ export async function PATCH(req: NextRequest, { params }: RouteContext) {
     if (source !== 'inventory' && source !== 'other') {
       return NextResponse.json({ error: 'Choose Our inventory or Other.' }, { status: 400 });
     }
-    const requiredFields = ['dosage', 'frequency', 'duration'] as const;
-    for (const field of requiredFields) {
-      if (typeof data[field] !== 'string' || !data[field].trim()) {
-        return NextResponse.json({ error: `${field} is required` }, { status: 400 });
-      }
+    if (!isPositiveFiniteNumber(data.dosage) ||
+      !isPositiveFiniteNumber(data.frequency) ||
+      !isPositiveFiniteNumber(data.duration)) {
+      return NextResponse.json(
+        { error: 'Dosage, frequency, and duration must be positive numbers.' },
+        { status: 400 }
+      );
     }
 
     const oldSource = existing.source ?? 'other';
@@ -65,18 +68,23 @@ export async function PATCH(req: NextRequest, { params }: RouteContext) {
     let inventoryAdded = 0;
 
     if (source === 'inventory') {
+      const suggestedQuantity = calculateQuantityToDispense(
+        data.dosage,
+        data.frequency,
+        data.duration
+      );
+      const requestedQuantity = data.quantityToDispense ?? suggestedQuantity;
       if (typeof data.inventoryItemId !== 'string' || !Types.ObjectId.isValid(data.inventoryItemId) ||
-        typeof data.quantityToDispense !== 'number' || !Number.isInteger(data.quantityToDispense) ||
-        data.quantityToDispense < 1) {
+        typeof requestedQuantity !== 'number' || !Number.isInteger(requestedQuantity) ||
+        requestedQuantity < 1) {
         return NextResponse.json(
-          { error: 'Select an in-stock medicine and enter a whole-number quantity to dispense.' },
+          { error: 'Select an in-stock medicine and use a valid whole-number quantity to dispense.' },
           { status: 400 }
         );
       }
 
       const sameInventoryItem = oldSource === 'inventory' &&
         oldInventoryItemId === data.inventoryItemId;
-      const requestedQuantity = data.quantityToDispense;
       inventoryAdded = sameInventoryItem
         ? Math.max(0, requestedQuantity - oldQuantity)
         : requestedQuantity;
