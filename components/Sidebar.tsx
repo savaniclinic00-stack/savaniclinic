@@ -21,10 +21,10 @@ import SignOutButton from '@/components/SignOutButton';
 const navItems = [
   { icon: BarChart3, label: 'Statistics', href: '/' },
   { icon: UserPlus, label: 'Patients', href: '/patients' },
-  { icon: CalendarCheck, label: 'Scheduled Visits', href: '/visits' },
-  { icon: FileText, label: 'Reports', href: '/reports' },
+ /* { icon: CalendarCheck, label: 'Scheduled Visits', href: '/visits' },*/
+ /* { icon: FileText, label: 'Reports', href: '/reports' }, */
   { icon: ReceiptText, label: 'Billing', href: '/billing' },
-  { icon: IndianRupee, label: 'Price', href: '/price' },
+ /* { icon: IndianRupee, label: 'Price', href: '/price' }, */
   { icon: Package, label: 'Inventory', href: '/inventory' },
   { icon: UsersRound, label: 'Receptionists', href: '/receptionists' },
 ];
