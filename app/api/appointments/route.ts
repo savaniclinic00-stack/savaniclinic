@@ -2,6 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createHash } from 'node:crypto';
 import { connectDB } from '../../../lib/mongodb';
 import { getOrCreatePatientCode } from '@/lib/patient-code';
+import {
+  isValidPatientDepartment,
+  isValidPatientPhoneNumber,
+  isValidPatientType,
+  isValidVisitDate,
+  isValidVisitTime,
+  normalizePatientPhoneNumber,
+} from '@/lib/patient-intake';
 import Appointment from '../../../models/Appointments';
 import { authorizeRoles } from '@/lib/auth';
 
@@ -86,20 +94,38 @@ export async function POST(req: NextRequest) {
     if (auth.response) return auth.response;
     await connectDB();
     const body = await req.json();
+    const patientName =
+      typeof body.patientName === 'string' ? body.patientName.trim() : '';
+    const phoneNumber =
+      typeof body.phoneNumber === 'string'
+        ? normalizePatientPhoneNumber(body.phoneNumber)
+        : '';
+    if (!patientName || patientName.length > 120) {
+      return NextResponse.json(
+        { error: 'Patient name is required and must be 120 characters or fewer' },
+        { status: 400 }
+      );
+    }
+    if (!isValidPatientPhoneNumber(phoneNumber)) {
+      return NextResponse.json(
+        { error: 'Enter a valid 10-digit patient phone number' },
+        { status: 400 }
+      );
+    }
     if (
-      typeof body.patientName !== 'string' ||
-      !body.patientName.trim() ||
-      typeof body.phoneNumber !== 'string' ||
-      !body.phoneNumber.trim()
+      !isValidPatientType(body.patientType) ||
+      !isValidPatientDepartment(body.department) ||
+      !isValidVisitDate(body.preferredDate) ||
+      !isValidVisitTime(body.preferredTime)
     ) {
       return NextResponse.json(
-        { error: 'Patient name and phone number are required' },
+        { error: 'Patient type, department, visit date, and visit time are required and must be valid' },
         { status: 400 }
       );
     }
     const patientCode = await getOrCreatePatientCode(
-      body.patientName,
-      body.phoneNumber
+      patientName,
+      phoneNumber
     );
     const photoDataUrl = body.photoDataUrl ?? '';
 
@@ -144,9 +170,9 @@ export async function POST(req: NextRequest) {
     }
 
     const appointment = await Appointment.create({
-      patientName: body.patientName,
-      phoneNumber: body.phoneNumber,
-      patientType: body.patientType ?? 'New Patient',
+      patientName,
+      phoneNumber,
+      patientType: body.patientType,
       department: body.department,
       assignedDoctor: body.assignedDoctor ?? null,
       preferredDate: body.preferredDate,

@@ -5,9 +5,15 @@ import Appointment from '../../../models/Appointments';
 import { getOrCreatePatientCode } from '@/lib/patient-code';
 import {
   DEPARTMENTS,
-  findDepartmentLabel,
   getServiceByDepartment,
 } from '@/lib/departments';
+import {
+  isValidPatientPhoneNumber,
+  isValidPatientType,
+  isValidVisitDate,
+  isValidVisitTime,
+  normalizePatientPhoneNumber,
+} from '@/lib/patient-intake';
 import {
   sendWhatsAppText,
   sendWhatsAppButtons,
@@ -116,9 +122,23 @@ async function handleStep(from: string, input: string, session: ISession) {
 
   switch (step) {
     case 'ASK_PATIENT_TYPE': {
-      const patientType = /new/i.test(input)
-        ? 'New Patient'
-        : 'Returning Patient';
+      const patientType =
+        /^new(?: patient)?$/i.test(input)
+          ? 'New Patient'
+          : /^returning(?: patient)?$/i.test(input)
+            ? 'Returning Patient'
+            : null;
+      if (!isValidPatientType(patientType)) {
+        await sendWhatsAppButtons(
+          from,
+          'Please choose whether this is a new or returning patient.',
+          [
+            { id: 'New Patient', title: 'New Patient' },
+            { id: 'Returning Patient', title: 'Returning Patient' },
+          ]
+        );
+        break;
+      }
       session.data.patientType = patientType;
       session.step = 'ASK_DEPARTMENT';
       await saveSession(session);
@@ -133,8 +153,19 @@ async function handleStep(from: string, input: string, session: ISession) {
     }
 
     case 'ASK_DEPARTMENT': {
-      const departmentLabel = findDepartmentLabel(input);
-      session.data.department = departmentLabel;
+      const department = DEPARTMENTS.find(
+        item => item.id === input || item.label.toLowerCase() === input.toLowerCase()
+      );
+      if (!department) {
+        await sendWhatsAppList(
+          from,
+          'Please choose a department from the list.',
+          'Choose department',
+          DEPARTMENTS.map(item => ({ id: item.id, title: item.label }))
+        );
+        break;
+      }
+      session.data.department = department.label;
       session.step = 'ASK_NAME';
       await saveSession(session);
 
@@ -143,31 +174,52 @@ async function handleStep(from: string, input: string, session: ISession) {
     }
 
     case 'ASK_NAME': {
-      session.data.patientName = input;
+      const patientName = input.trim();
+      if (!patientName || patientName.length > 120) {
+        await sendWhatsAppText(
+          from,
+          'Please enter the patient’s full name (up to 120 characters).'
+        );
+        break;
+      }
+      session.data.patientName = patientName;
       session.step = 'ASK_DATE';
       await saveSession(session);
 
       await sendWhatsAppText(
         from,
-        'What date would you prefer? (e.g. 2026-09-20)'
+        'What visit date would you prefer? Enter it as YYYY-MM-DD (year-month-day).'
       );
       break;
     }
 
     case 'ASK_DATE': {
+      if (!isValidVisitDate(input)) {
+        await sendWhatsAppText(
+          from,
+          'Please enter a valid visit date in YYYY-MM-DD format (year-month-day).'
+        );
+        break;
+      }
       session.data.preferredDate = input;
       session.step = 'ASK_TIME';
       await saveSession(session);
 
-      await sendWhatsAppButtons(from, 'Which time slot works best?', [
-        { id: 'Morning (9 AM - 12 PM)', title: 'Morning' },
-        { id: 'Afternoon (12 PM - 4 PM)', title: 'Afternoon' },
-        { id: 'Evening (4 PM - 7 PM)', title: 'Evening' },
-      ]);
+      await sendWhatsAppText(
+        from,
+        'What visit time would you prefer? Enter 24-hour time as HH:mm (for example, 09:30).'
+      );
       break;
     }
 
     case 'ASK_TIME': {
+      if (!isValidVisitTime(input)) {
+        await sendWhatsAppText(
+          from,
+          'Please enter a valid visit time in 24-hour HH:mm format (for example, 09:30).'
+        );
+        break;
+      }
       session.data.preferredTime = input;
       session.step = 'ASK_SYMPTOMS';
       await saveSession(session);
@@ -180,20 +232,45 @@ async function handleStep(from: string, input: string, session: ISession) {
     }
 
     case 'ASK_SYMPTOMS': {
-      session.data.symptoms = /^skip$/i.test(input) ? 'Not provided' : input;
-      const { data } = session;
-
-      if (!data.department) {
-        await Session.deleteOne({ phoneNumber: from });
+      if (input.length > 1000) {
         await sendWhatsAppText(
           from,
-          'Your booking session was incomplete. Reply "hi" to start again.'
+          'Please keep the visit reason or symptoms to 1,000 characters or fewer, or reply "skip".'
+        );
+        break;
+      }
+      session.data.symptoms = /^skip$/i.test(input) ? 'Not provided' : input;
+      session.step = 'ASK_PHONE';
+      await saveSession(session);
+      await sendWhatsAppText(
+        from,
+        'What is the patient’s 10-digit mobile number? You may include +91; we will save it in the same 10-digit format as the clinic form.'
+      );
+      break;
+    }
+
+    case 'ASK_PHONE': {
+      const phoneNumber = normalizePatientPhoneNumber(input);
+      if (!isValidPatientPhoneNumber(phoneNumber)) {
+        await sendWhatsAppText(
+          from,
+          'Please enter a valid 10-digit mobile number, optionally with the +91 country code.'
         );
         break;
       }
 
+      session.data.phoneNumber = phoneNumber;
+      await saveSession(session);
+      const { data } = session;
       const patientName = data.patientName?.trim();
-      if (!patientName) {
+
+      if (
+        !patientName ||
+        !isValidPatientType(data.patientType) ||
+        !data.department ||
+        !isValidVisitDate(data.preferredDate) ||
+        !isValidVisitTime(data.preferredTime)
+      ) {
         await Session.deleteOne({ phoneNumber: from });
         await sendWhatsAppText(
           from,
@@ -203,11 +280,11 @@ async function handleStep(from: string, input: string, session: ISession) {
       }
 
       const service = getServiceByDepartment(data.department);
-      const patientCode = await getOrCreatePatientCode(patientName, from);
+      const patientCode = await getOrCreatePatientCode(patientName, phoneNumber);
 
       const appointment = await Appointment.create({
         patientName,
-        phoneNumber: from,
+        phoneNumber,
         patientCode,
         patientType: data.patientType,
         department: data.department,
@@ -215,6 +292,20 @@ async function handleStep(from: string, input: string, session: ISession) {
         preferredDate: data.preferredDate,
         preferredTime: data.preferredTime,
         symptoms: data.symptoms,
+        photoUrl: '',
+        history: '',
+        sex: '',
+        age: '',
+        knownCaseOf: '',
+        sensitiveTo: '',
+        pastPersonalHistory: '',
+        remarks: '',
+        temperature: '',
+        bloodPressure: '',
+        weight: '',
+        rbs: '',
+        spo2: '',
+        investigationFindings: '',
         status: 'Confirmed',
         bookingSource: 'WhatsApp',
         price: service?.price ?? 0,
