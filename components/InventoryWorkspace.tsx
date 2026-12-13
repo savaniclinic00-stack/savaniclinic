@@ -6,6 +6,8 @@ import {
   AlertCircle, CheckCircle, Clock, TrendingDown, Box,
   Calendar, Filter, X, Layers, Wallet,
 } from 'lucide-react';
+import { isInventoryExpired } from '@/lib/inventory';
+import { fetchWithAuthRefresh } from '@/lib/client-session';
 
 interface InventoryItem {
   id: string;
@@ -65,7 +67,7 @@ function generateSKU(category: string): string {
 }
 
 function determineStatus(quantity: number, minStock: number, expiryDate?: string): InventoryItem['status'] {
-  if (expiryDate && new Date(expiryDate) < new Date()) return 'Expired';
+  if (isInventoryExpired(expiryDate)) return 'Expired';
   if (quantity <= 0) return 'Out of Stock';
   if (quantity < minStock) return 'Low Stock';
   return 'In Stock';
@@ -111,7 +113,7 @@ export default function InventoryPage() {
     let cancelled = false;
     async function loadInventory() {
       try {
-        const response = await fetch('/api/inventory', { cache: 'no-store' });
+        const response = await fetchWithAuthRefresh('/api/inventory', { cache: 'no-store' });
         const result: unknown = await response.json();
         if (!response.ok) {
           const message = result && typeof result === 'object' && 'error' in result
@@ -252,7 +254,7 @@ export default function InventoryPage() {
     setIsSaving(true);
     const itemId = editingItemId ?? stockAddItemId;
     try {
-      const response = await fetch(
+      const response = await fetchWithAuthRefresh(
         itemId ? `/api/inventory/${encodeURIComponent(itemId)}` : '/api/inventory',
         {
           method: itemId ? 'PATCH' : 'POST',
@@ -298,7 +300,7 @@ export default function InventoryPage() {
     setPageError('');
     setIsDeleting(true);
     try {
-      const response = await fetch(`/api/inventory/${encodeURIComponent(itemToDelete.id)}`, {
+      const response = await fetchWithAuthRefresh(`/api/inventory/${encodeURIComponent(itemToDelete.id)}`, {
         method: 'DELETE',
       });
       const result: unknown = await response.json();

@@ -5,14 +5,20 @@ import User from '@/models/User';
 
 export async function GET() {
   try {
-    await connectDB();
-    const [user, doctor] = await Promise.all([
-      getAuthenticatedUser(),
-      User.exists({ role: 'doctor' }),
-    ]);
+    const user = await getAuthenticatedUser();
+    if (user) {
+      return NextResponse.json({
+        user,
+        setupRequired: false,
+      }, {
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
 
+    await connectDB();
+    const doctor = await User.exists({ role: 'doctor' });
     return NextResponse.json({
-      user,
+      user: null,
       setupRequired: !doctor,
     }, {
       headers: { 'Cache-Control': 'no-store' },

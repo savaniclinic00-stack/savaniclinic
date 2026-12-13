@@ -78,6 +78,7 @@ export default function ReceptionistShell({ children }: { children: React.ReactN
                 <li key={item.href}>
                   <Link
                     href={item.href}
+                    prefetch={false}
                     onClick={() => setIsMobileOpen(false)}
                     aria-current={active ? 'page' : undefined}
                     className={`group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-150 ${

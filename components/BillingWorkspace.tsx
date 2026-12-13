@@ -73,7 +73,20 @@ function isBill(value: unknown): value is BillRecord {
 }
 
 function formatAmount(amount: number) {
-  return `INR ${amount.toFixed(2)}`;
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amount);
+}
+
+function formatPdfAmount(amount: number) {
+  const formattedAmount = new Intl.NumberFormat('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amount);
+  return `INR ${formattedAmount}`;
 }
 
 function formatDate(value: string) {
@@ -83,12 +96,32 @@ function formatDate(value: string) {
     : date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
+function formatVisitDate(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return value;
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    .toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function billValue(value: string | undefined, fallback = 'Not specified') {
+  return value?.trim() || fallback;
+}
+
+function formatDuration(value: string | number | undefined) {
+  const duration = String(value ?? '').trim();
+  if (!duration) return 'Not specified';
+  if (/^\d+(?:\.\d+)?$/.test(duration)) {
+    return `${duration} ${Number(duration) === 1 ? 'day' : 'days'}`;
+  }
+  return duration;
+}
+
 function Detail({ label, value }: { label: string; value: string | number | undefined }) {
   return (
-    <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2.5">
-      <dt className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{label}</dt>
-      <dd className="mt-1 break-words text-sm leading-5 text-slate-800">
-        {value === '' || value === undefined ? '—' : value}
+    <div className="min-w-0 rounded-lg bg-slate-50 px-2.5 py-1.5">
+      <dt className="text-[9px] font-semibold uppercase tracking-wide text-slate-500">{label}</dt>
+      <dd className="mt-0.5 break-words text-xs leading-4 text-slate-800">
+        {value === '' || value === undefined ? 'Not specified' : value}
       </dd>
     </div>
   );
@@ -298,115 +331,245 @@ export default function BillingWorkspace() {
     try {
       const { jsPDF } = await import('jspdf');
       const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
-      const left = 16;
-      const width = 178;
-      let y = 18;
+      const left = 14;
+      const width = 182;
+      const right = left + width;
+      const pageBottom = 276;
+      const primary = [79, 107, 237] as const;
+      const dark = [15, 23, 42] as const;
+      const muted = [100, 116, 139] as const;
+      const border = [226, 232, 240] as const;
+      const soft = [238, 242, 255] as const;
+      let y = 14;
 
-      pdf.setTextColor(49, 46, 129);
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(20);
-      pdf.text('Clinic CRM', left, y);
-      pdf.setFontSize(15);
-      pdf.text('PATIENT BILL', 194, y, { align: 'right' });
-      y += 9;
-      pdf.setTextColor(71, 85, 105);
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(9);
-      pdf.text(`Invoice: ${bill.invoiceNumber}`, left, y);
-      pdf.text(`Issued: ${formatDate(bill.issuedAt)}`, 194, y, { align: 'right' });
-      y += 6;
-      pdf.setDrawColor(199, 210, 254);
-      pdf.line(left, y, 194, y);
-      y += 8;
+      function drawPageHeader() {
+        pdf.setTextColor(...primary);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(10);
+        pdf.text('SAVANI CLINIC', left, 16);
+        pdf.setTextColor(...dark);
+        pdf.setFontSize(9);
+        pdf.text('PATIENT BILL', right, 16, { align: 'right' });
+
+        pdf.setTextColor(...dark);
+        pdf.setFontSize(14);
+        pdf.text('MEDICAL BILL & MEDICINE', left, 27);
+        pdf.text('SUMMARY', left, 34);
+        pdf.setTextColor(...muted);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(7.5);
+        pdf.text('INVOICE', right, 24, { align: 'right' });
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(8.5);
+        pdf.text(bill.invoiceNumber, right, 29, { align: 'right' });
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(7.5);
+        pdf.text('ISSUED', right, 34, { align: 'right' });
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(8.5);
+        pdf.text(formatDate(bill.issuedAt), right, 39, { align: 'right' });
+        pdf.setDrawColor(...primary);
+        pdf.setLineWidth(0.5);
+        pdf.line(left, 43, right, 43);
+        y = 50;
+      }
 
       function ensureSpace(height: number) {
-        if (y + height > 278) {
-          pdf.addPage();
-          y = 18;
-        }
+        if (y + height <= pageBottom) return false;
+        pdf.addPage();
+        drawPageHeader();
+        return true;
       }
 
-      function section(title: string) {
-        ensureSpace(12);
-        pdf.setTextColor(49, 46, 129);
+      function drawSectionHeading(title: string) {
+        ensureSpace(11);
+        pdf.setFillColor(...soft);
+        pdf.roundedRect(left, y - 3.5, width, 7, 1.5, 1.5, 'F');
+        pdf.setTextColor(...dark);
         pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(11);
-        pdf.text(title, left, y);
-        y += 6;
+        pdf.setFontSize(8);
+        pdf.text(title.toUpperCase(), left + 3, y + 0.8);
+        y += 9;
       }
 
-      function row(label: string, value: string | number | null | undefined) {
-        const lines = pdf.splitTextToSize(`${label}: ${value === '' || value == null ? '—' : value}`, width);
-        const height = lines.length * 4.5;
-        ensureSpace(height);
-        pdf.setTextColor(51, 65, 85);
-        pdf.setFont('helvetica', 'normal');
-        pdf.setFontSize(9);
-        pdf.text(lines, left, y);
-        y += height + 1.5;
-      }
+      function drawDetailSection(title: string, fields: Array<[string, string]>) {
+        drawSectionHeading(title);
+        const cellWidth = width / 2;
 
-      section('Patient information');
-      row('Name', bill.patient.patientName);
-      row('Patient code', bill.patient.patientCode);
-      row('Phone', bill.patient.phoneNumber);
-      row('Patient type', bill.patient.patientType);
-      row('Sex / age', [bill.patient.sex, bill.patient.age].filter(Boolean).join(' / '));
+        for (let index = 0; index < fields.length; index += 2) {
+          const first = fields[index];
+          const second = fields[index + 1];
+          const firstLines = pdf.splitTextToSize(first[1], cellWidth - 8);
+          const secondLines = second ? pdf.splitTextToSize(second[1], cellWidth - 8) : [];
+          const rowHeight = Math.max(13, 8 + Math.max(firstLines.length, secondLines.length) * 3.2);
+          if (ensureSpace(rowHeight)) drawSectionHeading(`${title} (continued)`);
 
-      section('Appointment');
-      row('Department', bill.patient.department);
-      row('Assigned doctor', bill.patient.assignedDoctor);
-      row('Visit date and time', `${bill.patient.preferredDate} ${bill.patient.preferredTime}`.trim());
-      row('Booking source', bill.patient.bookingSource);
+          pdf.setFillColor(248, 250, 252);
+          pdf.setDrawColor(...border);
+          pdf.roundedRect(left, y, width, rowHeight, 1.5, 1.5, 'FD');
+          pdf.line(left + cellWidth, y, left + cellWidth, y + rowHeight);
 
-      section('Visit details');
-      row('Reason for visit / symptoms', bill.patient.symptoms);
-      row('Known case of', bill.patient.knownCaseOf);
-      row('Remarks', bill.patient.remarks);
-
-      section('Examination');
-      row('Weight', bill.patient.weight ? `${bill.patient.weight} kg` : '');
-
-      section('Medicines');
-      if (bill.medicines.length) {
-        for (const medicine of bill.medicines) {
-          const sourceDetails = medicine.source === 'inventory'
-            ? `Our inventory · ${medicine.quantityToDispense ?? 0} ${medicine.inventoryUnit ?? ''} · ${formatAmount(medicine.unitPrice ?? 0)} each · ${formatAmount(medicine.lineTotal ?? 0)}`
-            : 'Other · not billed';
-          row(
-            medicine.medicineName,
-            `${sourceDetails} · ${medicine.dosage} · ${medicine.frequency} · ${medicine.duration}${medicine.instructions ? ` · ${medicine.instructions}` : ''}`
-          );
+          for (const [cellIndex, field] of [first, second].entries()) {
+            if (!field) continue;
+            const x = left + cellIndex * cellWidth + 4;
+            const lines = cellIndex === 0 ? firstLines : secondLines;
+            pdf.setTextColor(...muted);
+            pdf.setFont('helvetica', 'normal');
+            pdf.setFontSize(7);
+            pdf.text(field[0], x, y + 4.2);
+            pdf.setTextColor(...dark);
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(8);
+            pdf.text(lines, x, y + 8.5);
+          }
+          y += rowHeight + 1;
         }
-      } else {
-        row('Prescribed medicines', 'None recorded');
+        y += 1;
       }
 
-      ensureSpace(25);
-      pdf.setDrawColor(199, 210, 254);
-      pdf.line(left, y, 194, y);
-      y += 9;
-      pdf.setTextColor(49, 46, 129);
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(14);
+      drawPageHeader();
+      const sexAge = `${billValue(bill.patient.sex)} / ${billValue(bill.patient.age, 'Not stated')}`;
+      const visitDateTime = `${formatVisitDate(bill.patient.preferredDate)}${bill.patient.preferredTime ? ` at ${bill.patient.preferredTime}` : ''}`;
+      drawDetailSection('Patient information', [
+        ['Patient name', billValue(bill.patient.patientName)],
+        ['Patient code', billValue(bill.patient.patientCode)],
+        ['Phone', billValue(bill.patient.phoneNumber)],
+        ['Patient type', billValue(bill.patient.patientType)],
+        ['Sex / age', sexAge],
+        ['Department', billValue(bill.patient.department)],
+      ]);
+      drawDetailSection('Appointment & visit details', [
+        ['Visit date & time', visitDateTime],
+        ['Booking source', billValue(bill.patient.bookingSource)],
+        ['Assigned doctor', billValue(bill.patient.assignedDoctor)],
+        ['Reason for visit', billValue(bill.patient.symptoms, 'Not provided')],
+        ['Known case / remarks', [bill.patient.knownCaseOf, bill.patient.remarks].filter(Boolean).join(' / ') || 'Not specified'],
+        ['Weight', bill.patient.weight ? `${bill.patient.weight} kg` : 'Not recorded'],
+      ]);
+
+      const allClinicalDetails: Array<[string, string]> = [
+        ['Medical history', bill.patient.history],
+        ['Sensitivity', bill.patient.sensitiveTo],
+        ['Past personal history', bill.patient.pastPersonalHistory],
+        ['Temperature', bill.patient.temperature],
+        ['Blood pressure', bill.patient.bloodPressure],
+        ['RBS', bill.patient.rbs],
+        ['SpO2', bill.patient.spo2],
+        ['Investigation findings', bill.patient.investigationFindings],
+      ];
+      const clinicalDetails = allClinicalDetails.filter(([, value]) => Boolean(value.trim()));
+      if (clinicalDetails.length) drawDetailSection('Clinical observations', clinicalDetails);
+
+      drawSectionHeading('Medicine & dosage schedule');
+      if (bill.medicines.length) {
+        const columnWidths = [52, 22, 28, 21, 17, 21, 21];
+        const columnTitles = ['MEDICINE', 'DOSE', 'FREQUENCY', 'DURATION', 'QTY', 'UNIT PRICE', 'AMOUNT'];
+        const drawMedicineHeader = () => {
+          pdf.setFillColor(...soft);
+          pdf.setDrawColor(...border);
+          pdf.rect(left, y, width, 7.5, 'FD');
+          let x = left;
+          columnTitles.forEach((title, index) => {
+            pdf.setTextColor(...dark);
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(6);
+            pdf.text(title, x + 2, y + 5);
+            x += columnWidths[index];
+            if (index < columnTitles.length - 1) pdf.line(x, y, x, y + 7.5);
+          });
+          y += 7.5;
+        };
+        drawMedicineHeader();
+
+        bill.medicines.forEach((medicine, index) => {
+          const source = medicine.source === 'inventory' ? 'Clinic inventory' : 'Other';
+          const medicineDescription = [
+            billValue(medicine.medicineName),
+            source,
+            medicine.instructions ? `Instructions: ${medicine.instructions}` : '',
+          ].filter(Boolean).join('\n');
+          const values = [
+            medicineDescription,
+            billValue(medicine.dosage),
+            billValue(medicine.frequency),
+            formatDuration(medicine.duration),
+            medicine.source === 'inventory'
+              ? `${medicine.quantityToDispense ?? 0} ${medicine.inventoryUnit ?? ''}`.trim()
+              : '-',
+            medicine.source === 'inventory' ? formatPdfAmount(medicine.unitPrice ?? 0) : '-',
+            medicine.source === 'inventory' ? formatPdfAmount(medicine.lineTotal ?? 0) : '-',
+          ];
+          const wrappedValues = values.map((value, valueIndex) =>
+            pdf.splitTextToSize(value, columnWidths[valueIndex] - 4)
+          );
+          const rowHeight = Math.max(10, 4 + Math.max(...wrappedValues.map(lines => lines.length)) * 3);
+          if (ensureSpace(rowHeight + 9)) {
+            drawSectionHeading('Medicine & dosage schedule (continued)');
+            drawMedicineHeader();
+          }
+
+          const rowFill = index % 2 === 0 ? [255, 255, 255] : [248, 250, 252];
+          pdf.setFillColor(rowFill[0], rowFill[1], rowFill[2]);
+          pdf.setDrawColor(...border);
+          pdf.rect(left, y, width, rowHeight, 'FD');
+          let x = left;
+          wrappedValues.forEach((lines, valueIndex) => {
+            pdf.setTextColor(valueIndex === 0 ? dark[0] : muted[0], valueIndex === 0 ? dark[1] : muted[1], valueIndex === 0 ? dark[2] : muted[2]);
+            pdf.setFont('helvetica', valueIndex === 0 ? 'bold' : 'normal');
+            pdf.setFontSize(7);
+            const isAmount = valueIndex >= 5;
+            pdf.text(lines, isAmount ? x + columnWidths[valueIndex] - 2 : x + 2, y + 4.5, {
+              align: isAmount ? 'right' : 'left',
+            });
+            x += columnWidths[valueIndex];
+            if (valueIndex < wrappedValues.length - 1) pdf.line(x, y, x, y + rowHeight);
+          });
+          y += rowHeight;
+        });
+      } else {
+        pdf.setTextColor(...muted);
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(8.5);
+        pdf.text('No medicines recorded.', left, y);
+        y += 7;
+      }
+
       const consultationFee = bill.consultationFee ?? bill.amount;
       const medicineSubtotal = Math.max(0, bill.amount - consultationFee);
-      pdf.text('Doctor consultation fee', left, y);
-      pdf.text(formatAmount(consultationFee), 194, y, { align: 'right' });
-      y += 8;
-      pdf.setFontSize(9);
+      ensureSpace(48);
+      drawSectionHeading('Bill summary');
+      pdf.setTextColor(...dark);
       pdf.setFont('helvetica', 'normal');
-      pdf.text('Inventory medicine charges', left, y);
-      pdf.text(formatAmount(medicineSubtotal), 194, y, { align: 'right' });
+      pdf.setFontSize(8.5);
+      pdf.text('Doctor consultation fee', left + 3, y + 2);
+      pdf.text(formatPdfAmount(consultationFee), right - 3, y + 2, { align: 'right' });
       y += 7;
+      pdf.setTextColor(...muted);
+      pdf.text('Inventory medicine charges', left + 3, y + 2);
+      pdf.text(formatPdfAmount(medicineSubtotal), right - 3, y + 2, { align: 'right' });
+      y += 7;
+      pdf.setFillColor(...soft);
+      pdf.setDrawColor(...primary);
+      pdf.roundedRect(left, y, width, 14, 1.5, 1.5, 'FD');
+      pdf.setTextColor(...dark);
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(11);
-      pdf.text('TOTAL', left, y);
-      pdf.text(formatAmount(bill.amount), 194, y, { align: 'right' });
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(8);
-      pdf.setTextColor(100, 116, 139);
-      pdf.text(`Issued by ${bill.issuedBy}`, left, 285);
+      pdf.setFontSize(10);
+      pdf.text('TOTAL AMOUNT', left + 4, y + 9);
+      pdf.setTextColor(...primary);
+      pdf.setFontSize(12);
+      pdf.text(formatPdfAmount(bill.amount), right - 4, y + 9, { align: 'right' });
+
+      const pageCount = pdf.getNumberOfPages();
+      for (let page = 1; page <= pageCount; page += 1) {
+        pdf.setPage(page);
+        pdf.setDrawColor(...border);
+        pdf.line(left, 283, right, 283);
+        pdf.setTextColor(...muted);
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(7.5);
+        pdf.text(`Issued by ${billValue(bill.issuedBy)}  |  PATIENT COPY`, left, 288);
+        pdf.text(`${page} / ${pageCount}`, right, 288, { align: 'right' });
+      }
       pdf.save(`bill-${bill.invoiceNumber}.pdf`);
     } catch (downloadError) {
       setError(downloadError instanceof Error ? downloadError.message : 'Could not download the PDF.');
@@ -426,6 +589,18 @@ export default function BillingWorkspace() {
   }
 
   const activeBill = selectedBill;
+  const activeBillClinicalDetails = activeBill
+    ? [
+        { label: 'Medical history', value: activeBill.patient.history },
+        { label: 'Sensitivity', value: activeBill.patient.sensitiveTo },
+        { label: 'Past personal history', value: activeBill.patient.pastPersonalHistory },
+        { label: 'Temperature', value: activeBill.patient.temperature },
+        { label: 'Blood pressure', value: activeBill.patient.bloodPressure },
+        { label: 'RBS', value: activeBill.patient.rbs },
+        { label: 'SpO2', value: activeBill.patient.spo2 },
+        { label: 'Investigation findings', value: activeBill.patient.investigationFindings },
+      ].filter(detail => Boolean(detail.value?.trim()))
+    : [];
 
   return (
     <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
@@ -614,85 +789,114 @@ export default function BillingWorkspace() {
               </div>
               <article
                 id="billing-print-document"
-                className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/70 sm:p-7"
+                className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
               >
-                <header className="flex flex-col justify-between gap-4 border-b border-indigo-100 pb-5 sm:flex-row sm:items-start">
+                <header className="billing-print-section flex flex-col justify-between gap-3 border-b-2 border-indigo-100 pb-3 sm:flex-row sm:items-start">
                   <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-indigo-600">Clinic CRM</p>
-                    <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Patient bill</h2>
+                    <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-600">Savani Clinic</p>
+                    <h2 className="mt-2 text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+                      Medical Bill &amp; Medicine Summary
+                    </h2>
                   </div>
                   <dl className="text-sm sm:text-right">
-                    <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Invoice number</dt>
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-indigo-600">Patient bill</dt>
+                    <dd className="mt-1 font-semibold text-slate-900">Invoice</dd>
+                    <dt className="mt-1 text-xs font-medium uppercase tracking-wide text-slate-500">Invoice number</dt>
                     <dd className="mt-1 font-semibold text-slate-900">{activeBill.invoiceNumber}</dd>
                     <dt className="mt-2 text-xs font-medium uppercase tracking-wide text-slate-500">Issued</dt>
                     <dd className="mt-1 text-slate-700">{formatDate(activeBill.issuedAt)}</dd>
                   </dl>
                 </header>
 
-                <section className="mt-5">
-                  <h3 className="mb-3 text-sm font-semibold text-slate-900">Patient information</h3>
-                  <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                <section className="billing-print-section mt-3">
+                  <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-slate-800">Patient information</h3>
+                  <dl className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                     <Detail label="Patient name" value={activeBill.patient.patientName} />
                     <Detail label="Patient code" value={activeBill.patient.patientCode} />
-                    <Detail label="Phone number" value={activeBill.patient.phoneNumber} />
+                    <Detail label="Phone" value={activeBill.patient.phoneNumber} />
                     <Detail label="Patient type" value={activeBill.patient.patientType} />
-                    <Detail label="Sex" value={activeBill.patient.sex} />
-                    <Detail label="Age" value={activeBill.patient.age} />
-                  </dl>
-                </section>
-
-                <section className="mt-5">
-                  <h3 className="mb-3 text-sm font-semibold text-slate-900">Appointment</h3>
-                  <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    <Detail
+                      label="Sex / age"
+                      value={`${billValue(activeBill.patient.sex)} / ${billValue(activeBill.patient.age, 'Not stated')}`}
+                    />
                     <Detail label="Department" value={activeBill.patient.department} />
-                    <Detail label="Assigned doctor" value={activeBill.patient.assignedDoctor} />
-                    <Detail label="Visit date" value={activeBill.patient.preferredDate} />
-                    <Detail label="Visit time" value={activeBill.patient.preferredTime} />
+                  </dl>
+                </section>
+
+                <section className="billing-print-section mt-3">
+                  <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-slate-800">
+                    Appointment &amp; visit details
+                  </h3>
+                  <dl className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    <Detail
+                      label="Visit date & time"
+                      value={billValue(`${formatVisitDate(activeBill.patient.preferredDate)}${activeBill.patient.preferredTime ? ` at ${activeBill.patient.preferredTime}` : ''}`)}
+                    />
                     <Detail label="Booking source" value={activeBill.patient.bookingSource} />
-                    <Detail label="Issued by" value={activeBill.issuedBy} />
+                    <Detail label="Assigned doctor" value={activeBill.patient.assignedDoctor} />
+                    <Detail label="Reason for visit" value={billValue(activeBill.patient.symptoms, 'Not provided')} />
+                    <Detail
+                      label="Known case / remarks"
+                      value={[activeBill.patient.knownCaseOf, activeBill.patient.remarks].filter(Boolean).join(' / ') || 'Not specified'}
+                    />
+                    <Detail
+                      label="Weight"
+                      value={activeBill.patient.weight ? `${activeBill.patient.weight} kg` : 'Not recorded'}
+                    />
                   </dl>
                 </section>
 
-                <section className="mt-5">
-                  <h3 className="mb-3 text-sm font-semibold text-slate-900">Visit details</h3>
-                  <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    <Detail label="Reason for visit / symptoms" value={activeBill.patient.symptoms} />
-                    <Detail label="Known case of" value={activeBill.patient.knownCaseOf} />
-                    <Detail label="Remarks" value={activeBill.patient.remarks} />
-                    <Detail label="Weight (kg)" value={activeBill.patient.weight} />
-                  </dl>
-                </section>
+                {activeBillClinicalDetails.length > 0 && (
+                  <section className="billing-print-section mt-3">
+                    <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-slate-800">Clinical observations</h3>
+                    <dl className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                      {activeBillClinicalDetails.map(detail => (
+                        <Detail key={detail.label} label={detail.label} value={detail.value} />
+                      ))}
+                    </dl>
+                  </section>
+                )}
 
-                <section className="mt-5">
-                  <h3 className="mb-3 text-sm font-semibold text-slate-900">Medicines</h3>
+                <section className="billing-print-section mt-4">
+                  <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-slate-800">
+                    Medicine &amp; dosage schedule
+                  </h3>
                   {activeBill.medicines.length ? (
-                    <div className="overflow-x-auto rounded-xl ring-1 ring-slate-200">
-                      <table className="w-full min-w-[900px] text-sm">
-                        <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                    <div className="overflow-hidden rounded-xl border border-slate-200">
+                      <table className="w-full table-fixed text-left text-[11px] sm:text-xs">
+                        <thead className="bg-indigo-50 text-[10px] font-semibold uppercase tracking-wide text-slate-600 sm:text-xs">
                           <tr>
-                            <th className="px-3 py-2.5">Medicine</th>
-                            <th className="px-3 py-2.5">Source / quantity</th>
-                            <th className="px-3 py-2.5">Dosage</th>
-                            <th className="px-3 py-2.5">Frequency</th>
-                            <th className="px-3 py-2.5">Duration</th>
-                            <th className="px-3 py-2.5">Instructions</th>
-                            <th className="px-3 py-2.5 text-right">Amount</th>
+                            <th className="w-[28%] px-2 py-1.5 sm:px-3">Medicine</th>
+                            <th className="w-[12%] px-1.5 py-1.5 sm:px-2">Dose</th>
+                            <th className="w-[14%] px-1.5 py-1.5 sm:px-2">Frequency</th>
+                            <th className="w-[12%] px-1.5 py-1.5 sm:px-2">Duration</th>
+                            <th className="w-[10%] px-1.5 py-1.5 sm:px-2">Qty</th>
+                            <th className="w-[12%] px-1.5 py-1.5 sm:px-2">Unit price</th>
+                            <th className="w-[12%] px-1.5 py-1.5 text-right sm:px-2">Amount</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                           {activeBill.medicines.map((medicine, index) => (
                             <tr key={`${medicine.medicineName}-${index}`}>
-                              <td className="px-3 py-2.5 font-medium text-slate-800">{medicine.medicineName}</td>
-                              <td className="px-3 py-2.5 text-slate-600">
-                                {medicine.source === 'inventory'
-                                  ? `${medicine.quantityToDispense ?? 0} ${medicine.inventoryUnit ?? ''}`
-                                  : 'Other'}
+                              <td className="break-words px-2 py-1.5 sm:px-3">
+                                <span className="block font-semibold text-slate-800">{medicine.medicineName}</span>
+                                <span className="block text-[9px] text-slate-500 sm:text-[10px]">
+                                  {medicine.source === 'inventory' ? 'Clinic inventory' : 'Other'}
+                                  {medicine.instructions ? ` · ${medicine.instructions}` : ''}
+                                </span>
                               </td>
-                              <td className="px-3 py-2.5 text-slate-600">{medicine.dosage || '—'}</td>
-                              <td className="px-3 py-2.5 text-slate-600">{medicine.frequency || '—'}</td>
-                              <td className="px-3 py-2.5 text-slate-600">{medicine.duration || '—'}</td>
-                              <td className="px-3 py-2.5 text-slate-600">{medicine.instructions || '—'}</td>
-                              <td className="px-3 py-2.5 text-right font-medium text-slate-800">
+                              <td className="break-words px-1.5 py-1.5 text-slate-600 sm:px-2">{billValue(medicine.dosage)}</td>
+                              <td className="break-words px-1.5 py-1.5 text-slate-600 sm:px-2">{billValue(medicine.frequency)}</td>
+                              <td className="break-words px-1.5 py-1.5 text-slate-600 sm:px-2">{formatDuration(medicine.duration)}</td>
+                              <td className="break-words px-1.5 py-1.5 text-slate-600 sm:px-2">
+                                {medicine.source === 'inventory'
+                                  ? `${medicine.quantityToDispense ?? 0} ${medicine.inventoryUnit ?? ''}`.trim()
+                                  : '—'}
+                              </td>
+                              <td className="break-words px-1.5 py-1.5 text-slate-600 sm:px-2">
+                                {medicine.source === 'inventory' ? formatAmount(medicine.unitPrice ?? 0) : '—'}
+                              </td>
+                              <td className="break-words px-1.5 py-1.5 text-right font-semibold text-slate-800 sm:px-2">
                                 {medicine.source === 'inventory' ? formatAmount(medicine.lineTotal ?? 0) : '—'}
                               </td>
                             </tr>
@@ -705,22 +909,23 @@ export default function BillingWorkspace() {
                   )}
                 </section>
 
-                <section className="mt-6 border-t border-indigo-100 pt-4">
-                  <div className="flex items-center justify-between gap-3 text-sm text-slate-600">
+                <section className="billing-print-section mt-4 border-t border-indigo-100 pt-3">
+                  <div className="flex items-center justify-between gap-3 text-xs text-slate-600">
                     <span>Doctor consultation fee</span>
                     <span>{formatAmount(activeBill.consultationFee ?? activeBill.amount)}</span>
                   </div>
-                  <div className="mt-2 flex items-center justify-between gap-3 text-sm text-slate-600">
+                  <div className="mt-1 flex items-center justify-between gap-3 text-xs text-slate-600">
                     <span>Inventory medicine charges</span>
                     <span>{formatAmount(Math.max(0, activeBill.amount - (activeBill.consultationFee ?? activeBill.amount)))}</span>
                   </div>
-                  <div className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-indigo-50 px-4 py-3 text-indigo-950">
-                    <span className="font-semibold">Total due</span>
-                    <span className="text-xl font-bold">{formatAmount(activeBill.amount)}</span>
+                  <div className="mt-2 flex items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-slate-900">
+                    <span className="font-bold uppercase tracking-wide">Total amount</span>
+                    <span className="text-lg font-bold text-indigo-600">{formatAmount(activeBill.amount)}</span>
                   </div>
                 </section>
-                <footer className="mt-5 border-t border-slate-100 pt-3 text-xs text-slate-500">
-                  Invoice {activeBill.invoiceNumber} · Issued by {activeBill.issuedBy}
+                <footer className="billing-print-section mt-3 flex items-center justify-between gap-3 border-t border-slate-200 pt-2 text-xs text-slate-500">
+                  <span>Issued by {billValue(activeBill.issuedBy)}</span>
+                  <span className="font-bold tracking-wide text-indigo-600">PATIENT COPY</span>
                 </footer>
               </article>
             </>

@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { Types } from 'mongoose';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
+import { cache } from 'react';
 import { SignJWT, jwtVerify, type JWTPayload } from 'jose';
 import { connectDB } from '@/lib/mongodb';
 import RefreshSession from '@/models/RefreshSession';
@@ -200,7 +201,7 @@ export function clearAuthCookies(response: NextResponse) {
   response.cookies.set(LEGACY_COOKIE, '', cookieDefaults);
 }
 
-export async function getAuthenticatedUser(): Promise<AuthenticatedUser | null> {
+export const getAuthenticatedUser = cache(async (): Promise<AuthenticatedUser | null> => {
   const token = (await cookies()).get(ACCESS_COOKIE)?.value;
   if (!token) return null;
 
@@ -223,7 +224,7 @@ export async function getAuthenticatedUser(): Promise<AuthenticatedUser | null> 
     username: user.username,
     role: user.role,
   };
-}
+});
 
 export async function rotateRefreshSession() {
   const oldRefreshToken = (await cookies()).get(REFRESH_COOKIE)?.value;

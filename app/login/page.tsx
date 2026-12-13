@@ -1,19 +1,24 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Loader2, LockKeyhole, Stethoscope } from 'lucide-react';
-import { getClientSession } from '@/lib/client-session';
+import {
+  isSessionUser,
+  rememberClientSession,
+  restoreClientSession,
+  type SessionUser,
+} from '@/lib/client-session';
 
 interface LoginResponse {
-  user?: {
-    role: 'doctor' | 'receptionist';
-  };
+  user?: SessionUser;
   error?: string;
 }
 
 export default function LoginPage() {
   const router = useRouter();
+  const routerRef = useRef(router);
+  routerRef.current = router;
   const [setupRequired, setSetupRequired] = useState<boolean | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -23,48 +28,25 @@ export default function LoginPage() {
 
   useEffect(() => {
     let active = true;
-    async function loadSession() {
-      try {
-        const { ok, result } = await getClientSession();
-        if (!ok || !result || typeof result !== 'object' ||
-          !('setupRequired' in result) || !('user' in result)) {
-          throw new Error('Could not load sign-in status.');
-        }
-
+    restoreClientSession()
+      .then(session => {
         if (!active) return;
-        const session = result as { setupRequired: boolean; user: LoginResponse['user'] | null };
-        let sessionUser = session.user;
-        if (!sessionUser) {
-          const refreshResponse = await fetch('/api/auth/refresh', { method: 'POST' });
-          if (!active) return;
-          if (!refreshResponse.ok && refreshResponse.status !== 401) {
-            throw new Error('Could not restore your session.');
-          }
-          if (refreshResponse.ok) {
-            const refreshed: unknown = await refreshResponse.json();
-            if (refreshed && typeof refreshed === 'object' && 'user' in refreshed) {
-              sessionUser = refreshed.user as LoginResponse['user'];
-            }
-          }
+        if (session.user) {
+          routerRef.current.replace(session.user.role === 'doctor' ? '/' : '/receptionist');
+          return;
         }
-        if (!active) return;
-        if (sessionUser) {
-          router.replace(sessionUser.role === 'doctor' ? '/' : '/receptionist');
-        } else {
-          setSetupRequired(session.setupRequired);
-        }
-      } catch (sessionError) {
+        setSetupRequired(session.setupRequired);
+      })
+      .catch(sessionError => {
         if (active) {
           setError(sessionError instanceof Error ? sessionError.message : 'Could not load sign-in status.');
         }
-      }
-    }
+      });
 
-    void loadSession();
     return () => {
       active = false;
     };
-  }, [router]);
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -82,11 +64,11 @@ export default function LoginPage() {
         body: JSON.stringify({ username, password }),
       });
       const result = await response.json() as LoginResponse;
-      if (!response.ok || !result.user) {
+      if (!response.ok || !isSessionUser(result.user)) {
         throw new Error(result.error ?? 'Could not sign in.');
       }
+      rememberClientSession(result.user);
       router.replace(result.user.role === 'doctor' ? '/' : '/receptionist');
-      router.refresh();
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : 'Could not sign in.');
       setIsSubmitting(false);

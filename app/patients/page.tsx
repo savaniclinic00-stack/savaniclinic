@@ -9,8 +9,8 @@ import MedicineInventorySearch from '@/components/MedicineInventorySearch';
 import MedicineSourceSelect from '@/components/MedicineSourceSelect';
 import { calculateQuantityToDispense } from '@/lib/medicine-prescription';
 import {
-  Filter, CheckCircle, Clock, ChevronDown, Search, Loader2, Plus, X, Trash2, AlertTriangle, Pencil,
-  Users, Eye, Pill,
+  Filter, CheckCircle, Clock, ChevronDown, ChevronLeft, ChevronRight, Search, Loader2, Plus, X, Trash2,
+  AlertTriangle, Pencil, Users, Eye, Pill, CalendarDays,
 } from 'lucide-react';
 import { DEPARTMENTS, SERVICE_CATALOG, getServiceByDepartment } from '@/lib/departments';
 
@@ -177,6 +177,117 @@ function toPatient(a: Appointment): Patient {
   };
 }
 
+function getLocalDate(date: Date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+interface PatientAppointmentRowsProps {
+  patients: Patient[];
+  updatingPatientId: string | null;
+  deletingPatientId: string | null;
+  onUpdateProcessingStatus: (patientId: string, status: 'pending' | 'attended') => void;
+  onOpenMedicineManager: (patient: Patient) => void;
+  onRequestDelete: (patient: Patient) => void;
+}
+
+function PatientAppointmentRows({
+  patients,
+  updatingPatientId,
+  deletingPatientId,
+  onUpdateProcessingStatus,
+  onOpenMedicineManager,
+  onRequestDelete,
+}: PatientAppointmentRowsProps) {
+  return (
+    <tbody className="divide-y divide-slate-100">
+      {patients.map(p => (
+        <tr key={p.id} className="transition hover:bg-slate-50/60">
+          <td className="px-4 py-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex flex-shrink-0 items-center">
+                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-50 text-xs font-semibold text-indigo-600 ring-1 ring-indigo-600/10">
+                  {p.photoUrl ? (
+                    <Image
+                      src={p.photoUrl}
+                      alt={`${p.name} photo`}
+                      width={32}
+                      height={32}
+                      unoptimized
+                      className="h-8 w-8 rounded-full object-cover"
+                    />
+                  ) : (
+                    p.name.split(' ').map(n => n[0]).join('').slice(0, 2)
+                  )}
+                </div>
+              </div>
+              <span className="truncate font-medium text-slate-900">{p.name}</span>
+            </div>
+          </td>
+          <td className="whitespace-nowrap px-4 py-3 text-slate-600">{p.phoneNumber || '—'}</td>
+          <td className="px-4 py-3 text-slate-600">{p.patientCode || '—'}</td>
+          <td className="px-4 py-3 text-slate-600">{p.category || '—'}</td>
+          <td className="px-4 py-3">
+            <div className="relative inline-flex">
+              <select
+                aria-label={`Processing status for ${p.name}`}
+                value={p.status}
+                disabled={!!updatingPatientId}
+                onChange={event => {
+                  if (event.target.value === 'pending' || event.target.value === 'attended') {
+                    onUpdateProcessingStatus(p.id, event.target.value);
+                  }
+                }}
+                className={`w-28 appearance-none rounded-full border py-2.5 pl-3 pr-7 text-sm font-semibold shadow-sm outline-none transition focus:ring-4 disabled:cursor-wait disabled:opacity-70 ${
+                  p.status === 'attended'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 focus:border-emerald-400 focus:ring-emerald-500/10'
+                    : 'border-amber-200 bg-amber-50 text-amber-800 focus:border-amber-400 focus:ring-amber-500/10'
+                }`}
+              >
+                <option value="pending">Pending</option>
+                <option value="attended">Attended</option>
+              </select>
+              {updatingPatientId === p.id ? (
+                <Loader2 className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-slate-500" />
+              ) : (
+                <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              )}
+            </div>
+          </td>
+          <td className="px-4 py-3 text-center">
+            <div className="inline-flex items-center gap-1">
+              <Link href={`/patients/${encodeURIComponent(p.id)}`}
+                aria-label={`View ${p.name} details`}
+                className="group relative inline-flex items-center justify-center rounded-lg p-2 text-slate-400 transition hover:bg-indigo-50 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+                <Eye className="h-4 w-4" />
+                <span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-lg transition duration-150 ease-out group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100">
+                  View patient
+                </span>
+              </Link>
+              <button type="button" aria-label={`Add medicine for ${p.name}`}
+                onClick={() => onOpenMedicineManager(p)}
+                className="group relative inline-flex items-center justify-center rounded-lg p-2 text-slate-400 transition hover:bg-indigo-50 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+                <Pill className="h-4 w-4" />
+                <span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-lg transition duration-150 ease-out group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100">
+                  Add medicine
+                </span>
+              </button>
+              <button type="button" aria-label={`Delete ${p.name}`}
+                disabled={deletingPatientId === p.id}
+                onClick={() => onRequestDelete(p)}
+                className="group relative inline-flex items-center justify-center rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-50">
+                {deletingPatientId === p.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                <span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-lg transition duration-150 ease-out group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100">
+                  Delete appointment
+                </span>
+              </button>
+            </div>
+          </td>
+        </tr>
+      ))}
+    </tbody>
+  );
+}
+
 export default function PatientManagementPage() {
   const [activeCategory, setActiveCategory] = useState('All');
   const [patients, setPatients] = useState<Patient[]>([]);
@@ -186,6 +297,12 @@ export default function PatientManagementPage() {
   const [statusFilter, setStatusFilter] = useState<'all' | 'attended' | 'pending'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [patientNumberQuery, setPatientNumberQuery] = useState('');
+  const [appointmentDateFilter, setAppointmentDateFilter] = useState('');
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const today = new Date();
+    return new Date(today.getFullYear(), today.getMonth(), 1);
+  });
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
   const [showAddPatient, setShowAddPatient] = useState(false);
   const [updatingPatientId, setUpdatingPatientId] = useState<string | null>(null);
@@ -205,9 +322,30 @@ export default function PatientManagementPage() {
   const [isLoadingInventory, setIsLoadingInventory] = useState(false);
   const [isSavingMedicine, setIsSavingMedicine] = useState(false);
   const medicineRequestId = useRef(0);
+  const datePickerRef = useRef<HTMLDivElement>(null);
   const refreshPatientsAfterRelease = useCallback(() => {
     setPatientRefreshKey(current => current + 1);
   }, []);
+
+  useEffect(() => {
+    if (!showDatePicker) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !datePickerRef.current?.contains(event.target)) {
+        setShowDatePicker(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowDatePicker(false);
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showDatePicker]);
 
   useEffect(() => {
     let cancelled = false;
@@ -218,6 +356,7 @@ export default function PatientManagementPage() {
 
     async function loadPatients() {
       controller = new AbortController();
+      let shouldRetry = false;
       try {
         requestTimeout = window.setTimeout(() => controller?.abort(), 15000);
         const res = await fetch('/api/appointments', {
@@ -225,7 +364,8 @@ export default function PatientManagementPage() {
           signal: controller.signal,
         });
         if (res.status === 401 || res.status === 403) {
-          throw new Error('Your session has expired. Please sign in again.');
+          if (!cancelled) setError('Your session has expired. Please sign in again.');
+          return;
         }
         if (!res.ok) {
           throw new Error(`Could not load patients (server returned ${res.status}).`);
@@ -237,25 +377,21 @@ export default function PatientManagementPage() {
         }
         consecutiveFailures = 0;
       } catch (err) {
-        if (!cancelled) {
-          consecutiveFailures += 1;
-          setError(
-            err instanceof DOMException && err.name === 'AbortError'
-              ? 'The clinic server took too long to respond. Retrying shortly.'
-              : err instanceof TypeError
-                ? 'Could not reach the clinic server. Check that the app is running and your connection is available.'
-                : err instanceof Error
-                  ? err.message
-                  : 'Could not load patients. Please try again.'
-          );
-        }
+        if (cancelled || (err instanceof DOMException && err.name === 'AbortError')) return;
+        consecutiveFailures += 1;
+        shouldRetry = true;
+        setError(
+          err instanceof TypeError
+            ? 'Could not reach the clinic server. Check that the app is running and your connection is available.'
+            : err instanceof Error
+              ? err.message
+              : 'Could not load patients. Please try again.'
+        );
       } finally {
         if (requestTimeout !== undefined) window.clearTimeout(requestTimeout);
-        if (!cancelled) {
-          setIsLoading(false);
-          const retryDelay = consecutiveFailures === 0
-            ? 6000
-            : Math.min(6000 * 2 ** Math.min(consecutiveFailures, 4), 60000);
+        if (!cancelled) setIsLoading(false);
+        if (!cancelled && shouldRetry) {
+          const retryDelay = Math.min(6000 * 2 ** Math.min(consecutiveFailures - 1, 4), 60000);
           retryTimer = window.setTimeout(() => void loadPatients(), retryDelay);
         }
       }
@@ -549,11 +685,45 @@ export default function PatientManagementPage() {
     const matchesStatus = statusFilter === 'all' || p.status === statusFilter;
     const matchesCategory = activeCategory === 'All' || p.category === activeCategory;
     const matchesSearch = p.name.toLowerCase().includes(q) || p.service.toLowerCase().includes(q) || p.category.toLowerCase().includes(q);
+    const matchesDate = !appointmentDateFilter || p.date === appointmentDateFilter;
     const matchesPatientNumber = !identifierQuery ||
       p.patientCode.toLowerCase().includes(identifierQuery) ||
       (numberQuery.length > 0 && p.phoneNumber.replace(/\D/g, '').includes(numberQuery));
-    return matchesStatus && matchesCategory && matchesSearch && matchesPatientNumber;
+    return matchesStatus && matchesCategory && matchesSearch && matchesPatientNumber && matchesDate;
   });
+
+  const todaysPatients = patients.filter(p =>
+    p.date === getLocalDate() && (activeCategory === 'All' || p.category === activeCategory)
+  );
+
+  const calendarYear = calendarMonth.getFullYear();
+  const calendarMonthIndex = calendarMonth.getMonth();
+  const calendarMonthStartDay = new Date(calendarYear, calendarMonthIndex, 1).getDay();
+  const daysInCalendarMonth = new Date(calendarYear, calendarMonthIndex + 1, 0).getDate();
+  const calendarDays = Array.from({ length: 42 }, (_, index) => {
+    const day = index - calendarMonthStartDay + 1;
+    return day > 0 && day <= daysInCalendarMonth ? day : null;
+  });
+  const formattedAppointmentDate = appointmentDateFilter
+    ? new Date(`${appointmentDateFilter}T00:00:00`).toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      })
+    : 'No date selected';
+
+  function toggleDatePicker() {
+    if (showDatePicker) {
+      setShowDatePicker(false);
+      return;
+    }
+
+    const selectedDate = appointmentDateFilter
+      ? new Date(`${appointmentDateFilter}T00:00:00`)
+      : new Date();
+    setCalendarMonth(new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1));
+    setShowDatePicker(true);
+  }
 
   const totalPatients = patients.length;
   const attendedCount = patients.filter(p => p.status === 'attended').length;
@@ -936,25 +1106,206 @@ export default function PatientManagementPage() {
         </select>
       </div>
 
+      <section className="mb-8">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Today&apos;s Appointments</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              {todaysPatients.length} appointment{todaysPatients.length === 1 ? '' : 's'} scheduled for today
+            </p>
+          </div>
+        </div>
+        <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200/70 shadow-sm">
+          {isLoading ? (
+            <div className="flex items-center justify-center gap-2 py-16 text-slate-500">
+              <Loader2 className="h-5 w-5 animate-spin" /> Loading today&apos;s appointments...
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[800px] text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/80">
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Patient</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Phone number</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Patient code</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Department</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Processings</th>
+                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-500">Actions</th>
+                  </tr>
+                </thead>
+                <PatientAppointmentRows
+                  patients={todaysPatients}
+                  updatingPatientId={updatingPatientId}
+                  deletingPatientId={deletingPatientId}
+                  onUpdateProcessingStatus={updateProcessingStatus}
+                  onOpenMedicineManager={openMedicineManager}
+                  onRequestDelete={patient => {
+                    setDeleteError('');
+                    setPatientToDelete(patient);
+                  }}
+                />
+              </table>
+              {todaysPatients.length === 0 && (
+                <div className="py-12 text-center text-slate-500">No appointments scheduled for today.</div>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
       {/* Table section */}
       <div className="mt-2">
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-lg font-semibold text-slate-900">Patient Appointments</h2>
+          <h2 className="text-lg font-semibold text-slate-900">All Patients ({totalPatients})</h2>
           <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
             <div className="relative w-full sm:w-auto">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input type="text" placeholder="Search patients..." value={searchQuery}
+              <input type="text" aria-label="Search patients by name, service, or department" placeholder="Name / service / department" value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-4 text-sm text-slate-700 placeholder:text-slate-400 shadow-sm focus:border-indigo-400 focus:outline-none focus:ring-4 focus:ring-indigo-500/10 sm:w-48 md:w-64" />
             </div>
             <input
               type="text"
-              aria-label="Filter by phone number or patient code"
-              placeholder="Phone / patient code"
+              aria-label="Search by patient code or phone number"
+              placeholder="Patient code / phone"
               value={patientNumberQuery}
               onChange={e => setPatientNumberQuery(e.target.value)}
               className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 placeholder:text-slate-400 shadow-sm focus:border-indigo-400 focus:outline-none focus:ring-4 focus:ring-indigo-500/10 sm:w-44 md:w-52"
             />
+            <div ref={datePickerRef} className="relative flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="Filter patients by appointment date"
+                aria-haspopup="dialog"
+                aria-expanded={showDatePicker}
+                title={appointmentDateFilter
+                  ? `Filter by appointment date: ${appointmentDateFilter}`
+                  : 'Filter by appointment date'}
+                onClick={toggleDatePicker}
+                className={`relative inline-flex h-10 w-10 items-center justify-center rounded-xl border transition focus-visible:outline-none focus-visible:ring-4 ${
+                  appointmentDateFilter
+                    ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm hover:bg-indigo-700 focus-visible:ring-indigo-500/20'
+                    : 'border-slate-200 bg-white text-indigo-600 shadow-sm hover:border-indigo-200 hover:bg-indigo-50 focus-visible:ring-indigo-500/10'
+                }`}
+              >
+                <CalendarDays className="h-4 w-4" aria-hidden="true" />
+                {appointmentDateFilter && (
+                  <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-amber-300 ring-2 ring-indigo-600" />
+                )}
+              </button>
+              {showDatePicker && (
+                <div
+                  role="dialog"
+                  aria-label="Select appointment date"
+                  className="absolute right-0 top-full z-50 mt-2 w-[296px] max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 bg-white p-4 text-slate-900 shadow-xl shadow-slate-900/10 ring-1 ring-black/5"
+                >
+                  <div className="mb-4 flex items-center justify-between">
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-indigo-500">
+                        Appointment date
+                      </p>
+                      <p className="mt-0.5 text-base font-semibold text-slate-900">
+                        {calendarMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label="Previous month"
+                        onClick={() => setCalendarMonth(current =>
+                          new Date(current.getFullYear(), current.getMonth() - 1, 1)
+                        )}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-indigo-50 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Next month"
+                        onClick={() => setCalendarMonth(current =>
+                          new Date(current.getFullYear(), current.getMonth() + 1, 1)
+                        )}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-indigo-50 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-7 gap-1 text-center">
+                    {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(day => (
+                      <span key={day} className="py-1 text-[11px] font-semibold uppercase text-slate-400">
+                        {day}
+                      </span>
+                    ))}
+                    {calendarDays.map((day, index) => {
+                      if (day === null) {
+                        return <span key={`empty-${index}`} className="h-9" />;
+                      }
+
+                      const date = new Date(calendarYear, calendarMonthIndex, day);
+                      const dateValue = getLocalDate(date);
+                      const isSelected = dateValue === appointmentDateFilter;
+                      const isToday = dateValue === getLocalDate();
+
+                      return (
+                        <button
+                          key={dateValue}
+                          type="button"
+                          aria-label={date.toLocaleDateString(undefined, {
+                            weekday: 'long',
+                            month: 'long',
+                            day: 'numeric',
+                            year: 'numeric',
+                          })}
+                          aria-pressed={isSelected}
+                          onClick={() => {
+                            setAppointmentDateFilter(dateValue);
+                            setShowDatePicker(false);
+                          }}
+                          className={`mx-auto inline-flex h-9 w-9 items-center justify-center rounded-xl text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                            isSelected
+                              ? 'bg-indigo-600 font-semibold text-white shadow-sm shadow-indigo-200 hover:bg-indigo-700'
+                              : isToday
+                                ? 'bg-indigo-50 font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100'
+                                : 'text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          {day}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                    <p className="text-xs text-slate-500">{formattedAppointmentDate}</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const today = new Date();
+                        setAppointmentDateFilter(getLocalDate(today));
+                        setCalendarMonth(new Date(today.getFullYear(), today.getMonth(), 1));
+                        setShowDatePicker(false);
+                      }}
+                      className="rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                    >
+                      Today
+                    </button>
+                  </div>
+                </div>
+              )}
+              {appointmentDateFilter && (
+                <button
+                  type="button"
+                  aria-label="Clear appointment date filter"
+                  title="Clear date filter"
+                  onClick={() => setAppointmentDateFilter('')}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
             <div className="relative w-full sm:w-auto">
               <button onClick={() => setShowFilterDropdown(!showFilterDropdown)}
                 className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 sm:w-auto">
@@ -991,7 +1342,7 @@ export default function PatientManagementPage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px] text-sm">
+              <table className="w-full min-w-[800px] text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/80">
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Patient</th>
@@ -999,107 +1350,20 @@ export default function PatientManagementPage() {
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Patient code</th>
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Department</th>
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Processings</th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Status</th>
                     <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-500">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredPatients.map(p => (
-                    <tr key={p.id} className="transition hover:bg-slate-50/60">
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2.5">
-                          <div className="flex flex-shrink-0 items-center">
-                            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-50 text-xs font-semibold text-indigo-600 ring-1 ring-indigo-600/10">
-                              {p.photoUrl ? (
-                                <Image
-                                  src={p.photoUrl}
-                                  alt={`${p.name} photo`}
-                                  width={32}
-                                  height={32}
-                                  unoptimized
-                                  className="h-8 w-8 rounded-full object-cover"
-                                />
-                              ) : (
-                                p.name.split(' ').map(n => n[0]).join('').slice(0, 2)
-                              )}
-                            </div>
-                          </div>
-                          <span className="truncate font-medium text-slate-900">{p.name}</span>
-                        </div>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">{p.phoneNumber || '—'}</td>
-                      <td className="px-4 py-3 text-slate-600">{p.patientCode || '—'}</td>
-                      <td className="px-4 py-3 text-slate-600">{p.category || '—'}</td>
-                      <td className="px-4 py-3">
-                        <div className="relative inline-flex">
-                          <select
-                            aria-label={`Processing status for ${p.name}`}
-                            value={p.status}
-                            disabled={!!updatingPatientId}
-                            onChange={event => {
-                              if (event.target.value === 'pending' || event.target.value === 'attended') {
-                                void updateProcessingStatus(p.id, event.target.value);
-                              }
-                            }}
-                            className={`w-36 appearance-none rounded-full border py-2.5 pl-4 pr-10 text-sm font-semibold shadow-sm outline-none transition focus:ring-4 disabled:cursor-wait disabled:opacity-70 ${
-                              p.status === 'attended'
-                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 focus:border-emerald-400 focus:ring-emerald-500/10'
-                                : 'border-amber-200 bg-amber-50 text-amber-800 focus:border-amber-400 focus:ring-amber-500/10'
-                            }`}
-                          >
-                            <option value="pending">Pending</option>
-                            <option value="attended">Attended</option>
-                          </select>
-                          {updatingPatientId === p.id ? (
-                            <Loader2 className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-slate-500" />
-                          ) : (
-                            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        {p.status === 'attended' ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-emerald-600/20">
-                            <CheckCircle className="h-3.5 w-3.5" /> Attended
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-600/20">
-                            <Clock className="h-3.5 w-3.5" /> Pending
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        <div className="inline-flex items-center gap-1">
-                          <Link href={`/patients/${encodeURIComponent(p.id)}`}
-                            aria-label={`View ${p.name} details`}
-                            className="group relative inline-flex items-center justify-center rounded-lg p-2 text-slate-400 transition hover:bg-indigo-50 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
-                            <Eye className="h-4 w-4" />
-                            <span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-lg transition duration-150 ease-out group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100">
-                              View patient
-                            </span>
-                          </Link>
-                          <button type="button" aria-label={`Add medicine for ${p.name}`}
-                            onClick={() => openMedicineManager(p)}
-                            className="group relative inline-flex items-center justify-center rounded-lg p-2 text-slate-400 transition hover:bg-indigo-50 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
-                            <Pill className="h-4 w-4" />
-                            <span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-lg transition duration-150 ease-out group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100">
-                              Add medicine
-                            </span>
-                          </button>
-                          <button type="button" aria-label={`Delete ${p.name}`}
-                            disabled={deletingPatientId === p.id}
-                            onClick={() => { setDeleteError(''); setPatientToDelete(p); }}
-                            className="group relative inline-flex items-center justify-center rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-50">
-                            {deletingPatientId === p.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                            <span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-lg transition duration-150 ease-out group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100">
-                              Delete appointment
-                            </span>
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
+                <PatientAppointmentRows
+                  patients={filteredPatients}
+                  updatingPatientId={updatingPatientId}
+                  deletingPatientId={deletingPatientId}
+                  onUpdateProcessingStatus={updateProcessingStatus}
+                  onOpenMedicineManager={openMedicineManager}
+                  onRequestDelete={patient => {
+                    setDeleteError('');
+                    setPatientToDelete(patient);
+                  }}
+                />
               </table>
               {filteredPatients.length === 0 && (
                 <div className="py-12 text-center text-slate-500">No patients found with the current filters.</div>

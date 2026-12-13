@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { LogOut } from 'lucide-react';
+import { clearClientSession } from '@/lib/client-session';
 
 export default function SignOutButton() {
   const router = useRouter();
@@ -15,8 +16,8 @@ export default function SignOutButton() {
     try {
       const response = await fetch('/api/auth/logout', { method: 'POST' });
       if (!response.ok) throw new Error('Could not sign out. Please try again.');
+      clearClientSession();
       router.replace('/login');
-      router.refresh();
     } catch (signOutError) {
       setError(signOutError instanceof Error ? signOutError.message : 'Could not sign out.');
       setIsSigningOut(false);

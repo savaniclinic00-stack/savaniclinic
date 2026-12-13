@@ -32,6 +32,7 @@ import {
   Cell,
   Legend,
 } from 'recharts';
+import { refreshClientSession } from '@/lib/client-session';
 
 const monthlyData = [
   { month: 'Jan', revenue: 45000, appointments: 120 },
@@ -195,13 +196,8 @@ export default function StatisticsPage() {
         } as const;
         let response = await fetch(statsUrl, requestOptions);
         if (response.status === 401) {
-          const refreshResponse = await fetch('/api/auth/refresh', {
-            method: 'POST',
-            signal: controller.signal,
-          });
-          if (refreshResponse.ok) {
-            response = await fetch(statsUrl, requestOptions);
-          }
+          const renewed = await refreshClientSession();
+          if (renewed) response = await fetch(statsUrl, requestOptions);
         }
         if (!response.ok) {
           const errorBody: unknown = await response.json();

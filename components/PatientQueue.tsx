@@ -56,6 +56,7 @@ export default function PatientQueue({
   const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState('');
   const lastAttendingPatientId = useRef<string | null>(null);
+  const hasLoadedQueue = useRef(false);
 
   const loadQueue = useCallback(async () => {
     try {
@@ -65,10 +66,15 @@ export default function PatientQueue({
       if (!isQueueSnapshot(result)) throw new Error('Received an invalid patient queue response.');
       if (role === 'doctor') {
         const attendingPatientId = result.attendingPatient?._id ?? null;
-        if (attendingPatientId && attendingPatientId !== lastAttendingPatientId.current) {
+        if (
+          hasLoadedQueue.current &&
+          attendingPatientId &&
+          attendingPatientId !== lastAttendingPatientId.current
+        ) {
           onPatientReleased?.();
         }
         lastAttendingPatientId.current = attendingPatientId;
+        hasLoadedQueue.current = true;
       }
       setQueue(result);
       setError('');

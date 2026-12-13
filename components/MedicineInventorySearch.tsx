@@ -2,6 +2,7 @@
 
 import { Search, Sparkles } from 'lucide-react';
 import { useState } from 'react';
+import { getLocalDateString, isInventoryExpired } from '@/lib/inventory';
 
 export interface MedicineInventoryOption {
   id: string;
@@ -13,8 +14,10 @@ export interface MedicineInventoryOption {
   category: string;
 }
 
-function isUnavailable(item: MedicineInventoryOption, today: string) {
-  return item.quantity <= 0 || Boolean(item.expiryDate && item.expiryDate < today);
+function getUnavailableReason(item: MedicineInventoryOption, today: string) {
+  if (item.quantity <= 0) return 'Out of stock';
+  if (isInventoryExpired(item.expiryDate, today)) return 'Expired';
+  return null;
 }
 
 export default function MedicineInventorySearch({
@@ -35,11 +38,12 @@ export default function MedicineInventorySearch({
   const [isOpen, setIsOpen] = useState(false);
   const selectedItem = items.find(item => item.id === selectedItemId);
   const query = value.trim().toLocaleLowerCase();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getLocalDateString();
   const matches = [...items]
     .filter(item => !query || item.name.toLocaleLowerCase().includes(query))
     .sort((a, b) => {
-      const availabilityDifference = Number(isUnavailable(a, today)) - Number(isUnavailable(b, today));
+      const availabilityDifference = Number(!!getUnavailableReason(a, today)) -
+        Number(!!getUnavailableReason(b, today));
       return availabilityDifference || a.name.localeCompare(b.name);
     })
     .slice(0, 6);
@@ -99,7 +103,8 @@ export default function MedicineInventorySearch({
             <p className="px-3 py-4 text-sm text-slate-500">No matching medicines found.</p>
           ) : (
             matches.map(item => {
-              const unavailable = isUnavailable(item, today);
+              const unavailableReason = getUnavailableReason(item, today);
+              const unavailable = !!unavailableReason;
               const isSelected = selectedItemId === item.id;
               return (
                 <button
@@ -125,16 +130,18 @@ export default function MedicineInventorySearch({
                   </span>
                   <span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-semibold ${
                     unavailable ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'
-                  }`}>
-                    {unavailable ? 'Unavailable' : `${item.quantity} ${item.unit}`}
+                  }`} title={unavailableReason === 'Expired' && item.expiryDate
+                    ? `Expired on ${item.expiryDate}`
+                    : undefined}>
+                    {unavailableReason ?? `${item.quantity} ${item.unit}`}
                   </span>
                 </button>
               );
             })
           )}
-          {!isLoading && matches.length > 0 && matches.every(item => isUnavailable(item, today)) && (
+          {!isLoading && matches.length > 0 && matches.every(item => getUnavailableReason(item, today)) && (
             <p className="mx-1 mb-1 mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
-              No available stock for these matches. Please choose another medicine, add stock, or select “Other”.
+              No assignable stock for these matches. Expired medicines cannot be assigned; add stock or select “Other”.
             </p>
           )}
         </div>

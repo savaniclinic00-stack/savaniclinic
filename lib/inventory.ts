@@ -16,6 +16,16 @@ export interface InventoryItemInput {
   expiryDate: string;
 }
 
+export function getLocalDateString(date: Date = new Date()): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+export function isInventoryExpired(expiryDate: string | undefined, today = getLocalDateString()): boolean {
+  if (!expiryDate) return false;
+  const date = expiryDate.slice(0, 10);
+  return !/^\d{4}-\d{2}-\d{2}$/.test(date) || date < today;
+}
+
 export function parseInventoryItemInput(value: unknown): InventoryItemInput | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const data = value as Record<string, unknown>;
@@ -72,7 +82,7 @@ export function inventoryStatus(
   minStock: number,
   expiryDate: string
 ): IInventoryItem['status'] {
-  if (expiryDate && expiryDate < new Date().toISOString().slice(0, 10)) return 'Expired';
+  if (isInventoryExpired(expiryDate)) return 'Expired';
   if (quantity <= 0) return 'Out of Stock';
   if (quantity < minStock) return 'Low Stock';
   return 'In Stock';

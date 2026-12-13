@@ -5,131 +5,104 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import Sidebar from '@/components/Sidebar';
 import { AuthContext, type SessionUser } from '@/components/AuthContext';
-import { getClientSession } from '@/lib/client-session';
+import {
+  clearClientSession,
+  getLastSessionRefreshAt,
+  readClientSession,
+  refreshClientSession,
+  restoreClientSession,
+  subscribeClientSession,
+} from '@/lib/client-session';
+
+const REFRESH_INTERVAL_MS = 10 * 60 * 1000;
+
+function keepUser(current: SessionUser | null, next: SessionUser | null) {
+  if (current?.username === next?.username && current?.role === next?.role) return current;
+  return next;
+}
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [user, setUser] = useState<SessionUser | null>(null);
-  const [hasCheckedSession, setHasCheckedSession] = useState(false);
+  const routerRef = useRef(router);
+  routerRef.current = router;
+  const initialSession = readClientSession();
+  const [user, setUser] = useState<SessionUser | null>(initialSession?.user ?? null);
+  const [hasCheckedSession, setHasCheckedSession] = useState(Boolean(initialSession?.user));
   const [sessionError, setSessionError] = useState<string | null>(null);
-  const lastRefreshAt = useRef(0);
-  const refreshInFlight = useRef<Promise<void> | null>(null);
   const isLoginPage = pathname === '/login';
+  const username = user?.username ?? null;
+  const role = user?.role ?? null;
+
+  useEffect(() => subscribeClientSession(session => {
+    const nextUser = session?.user ?? null;
+    setUser(current => keepUser(current, nextUser));
+    if (!session) {
+      setHasCheckedSession(false);
+      return;
+    }
+    if (nextUser) {
+      setSessionError(null);
+      setHasCheckedSession(true);
+    }
+  }), []);
 
   useEffect(() => {
-    if (isLoginPage || hasCheckedSession) return;
+    if (isLoginPage) return;
 
     let active = true;
-
-    async function checkSession() {
-      try {
-        const { ok, result } = await getClientSession();
+    restoreClientSession()
+      .then(session => {
         if (!active) return;
-        if (!ok || !result || typeof result !== 'object' || !('user' in result)) {
-          throw new Error('Could not verify your session.');
-        }
-
-        let sessionUser = result.user as SessionUser | null;
-        if (!sessionUser) {
-          const refreshResponse = await fetch('/api/auth/refresh', { method: 'POST' });
-          if (!active) return;
-          if (refreshResponse.status === 401) {
-            router.replace('/login');
-            return;
-          }
-          const refreshed: unknown = await refreshResponse.json();
-          if (!refreshResponse.ok || !refreshed || typeof refreshed !== 'object' ||
-            !('user' in refreshed)) {
-            throw new Error('Could not refresh your session.');
-          }
-          sessionUser = refreshed.user as SessionUser;
-        }
-        if (sessionUser && (
-          typeof sessionUser.username !== 'string' ||
-          (sessionUser.role !== 'doctor' && sessionUser.role !== 'receptionist')
-        )) {
-          throw new Error('Received an invalid session response.');
-        }
-        if (!active) return;
-        if (!sessionUser) {
-          router.replace('/login');
+        if (!session.user) {
+          routerRef.current.replace('/login');
           return;
         }
-        setUser(current => current &&
-          current.username === sessionUser.username &&
-          current.role === sessionUser.role
-          ? current
-          : sessionUser);
+        setUser(current => keepUser(current, session.user));
         setSessionError(null);
-      } catch (error) {
-        if (active) {
-          setSessionError(error instanceof Error ? error.message : 'Could not verify your session.');
-        }
-      } finally {
-        if (active) setHasCheckedSession(true);
-      }
-    }
+        setHasCheckedSession(true);
+      })
+      .catch(error => {
+        if (!active) return;
+        setSessionError(error instanceof Error ? error.message : 'Could not verify your session.');
+        setHasCheckedSession(true);
+      });
 
-    void checkSession();
     return () => {
       active = false;
     };
-  }, [hasCheckedSession, isLoginPage, router]);
+  }, [isLoginPage]);
 
   useEffect(() => {
-    if (user?.role === 'receptionist' &&
-      pathname !== '/receptionist' && !pathname.startsWith('/receptionist/')) {
-      router.replace('/receptionist');
-    }
-  }, [pathname, router, user]);
+    if (isLoginPage || role !== 'receptionist') return;
+    if (pathname === '/receptionist' || pathname.startsWith('/receptionist/')) return;
+    routerRef.current.replace('/receptionist');
+  }, [isLoginPage, pathname, role]);
 
   useEffect(() => {
-    if (!user || isLoginPage) return;
+    if (!username || isLoginPage) return;
 
     let active = true;
-    const refreshInterval = 10 * 60 * 1000;
 
-    async function refreshSession() {
-      if (refreshInFlight.current) return refreshInFlight.current;
-      if (Date.now() - lastRefreshAt.current < refreshInterval) return;
-
-      const request = (async () => {
-        try {
-          const response = await fetch('/api/auth/refresh', { method: 'POST' });
-          if (response.ok) {
-            lastRefreshAt.current = Date.now();
-            return;
-          }
-          if (response.status === 401) {
-            const { ok, result: session } = await getClientSession();
-            if (ok && session && typeof session === 'object' &&
-              'user' in session && session.user) {
-              lastRefreshAt.current = Date.now();
-              return;
-            }
-            if (active) router.replace('/login');
-            return;
-          }
-          throw new Error('Could not renew your session.');
-        } catch (error) {
-          if (active) {
-            setSessionError(error instanceof Error ? error.message : 'Could not renew your session.');
-          }
-        }
-      })();
-      refreshInFlight.current = request;
+    async function refreshIfDue() {
+      if (Date.now() - getLastSessionRefreshAt() < REFRESH_INTERVAL_MS) return;
       try {
-        await request;
-      } finally {
-        if (refreshInFlight.current === request) refreshInFlight.current = null;
+        const renewed = await refreshClientSession();
+        if (!active) return;
+        if (!renewed) {
+          clearClientSession();
+          routerRef.current.replace('/login');
+        }
+      } catch (error) {
+        if (active) {
+          setSessionError(error instanceof Error ? error.message : 'Could not renew your session.');
+        }
       }
     }
 
-    void refreshSession();
-    const timer = window.setInterval(() => void refreshSession(), 5 * 60 * 1000);
+    const timer = window.setInterval(() => void refreshIfDue(), REFRESH_INTERVAL_MS);
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') void refreshSession();
+      if (document.visibilityState === 'visible') void refreshIfDue();
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
 
@@ -138,7 +111,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [isLoginPage, router, user]);
+  }, [isLoginPage, username]);
 
   if (pathname === '/login') {
     return <>{children}</>;
