@@ -69,7 +69,9 @@ export async function GET(req: NextRequest) {
     const filter: Record<string, unknown> = {};
     if (status && status !== 'all') filter.status = status;
     if (department && department !== 'All') filter.department = department;
-    if (auth.user.role === 'doctor') filter.queueStatus = { $ne: 'reception' };
+    if (auth.user.role === 'doctor') {
+      filter.queueStatus = { $nin: ['reception', 'waiting'] };
+    }
 
     const appointments = await Appointment.find(filter)
       .select('-photoDataUrl')
@@ -169,7 +171,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const appointment = await Appointment.create({
+    const appointmentData = {
       patientName,
       phoneNumber,
       patientType: body.patientType,
@@ -194,9 +196,13 @@ export async function POST(req: NextRequest) {
       spo2: body.spo2 ?? '',
       investigationFindings: body.investigationFindings ?? '',
       status: body.status ?? 'Confirmed',
-      queueStatus: auth.user.role === 'receptionist' ? 'reception' : 'called',
       bookingSource: 'Walk-in',
       price: body.price ?? 0,
+    };
+
+    const appointment = await Appointment.create({
+      ...appointmentData,
+      queueStatus: auth.user.role === 'receptionist' ? 'reception' : 'called',
     });
 
     return NextResponse.json(appointment, { status: 201 });

@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Loader2, LockKeyhole, Stethoscope } from 'lucide-react';
+import { getClientSession } from '@/lib/client-session';
 
 interface LoginResponse {
   user?: {
@@ -24,9 +25,8 @@ export default function LoginPage() {
     let active = true;
     async function loadSession() {
       try {
-        const response = await fetch('/api/auth/session', { cache: 'no-store' });
-        const result: unknown = await response.json();
-        if (!response.ok || !result || typeof result !== 'object' ||
+        const { ok, result } = await getClientSession();
+        if (!ok || !result || typeof result !== 'object' ||
           !('setupRequired' in result) || !('user' in result)) {
           throw new Error('Could not load sign-in status.');
         }
@@ -36,6 +36,7 @@ export default function LoginPage() {
         let sessionUser = session.user;
         if (!sessionUser) {
           const refreshResponse = await fetch('/api/auth/refresh', { method: 'POST' });
+          if (!active) return;
           if (!refreshResponse.ok && refreshResponse.status !== 401) {
             throw new Error('Could not restore your session.');
           }
@@ -46,6 +47,7 @@ export default function LoginPage() {
             }
           }
         }
+        if (!active) return;
         if (sessionUser) {
           router.replace(sessionUser.role === 'doctor' ? '/' : '/receptionist');
         } else {

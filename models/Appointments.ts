@@ -2,7 +2,7 @@ import { Schema, models, model, Document } from 'mongoose';
 
 export type PatientType = 'New Patient' | 'Returning Patient';
 export type AppointmentStatus = 'Confirmed' | 'Completed' | 'Cancelled';
-export type PatientQueueStatus = 'reception' | 'waiting' | 'called';
+export type PatientQueueStatus = 'reception' | 'waiting' | 'called' | 'attending';
 export type AppointmentSource = 'WhatsApp' | 'Walk-in';
 
 export interface IAppointment extends Document {
@@ -32,6 +32,7 @@ export interface IAppointment extends Document {
   investigationFindings: string;
   status: AppointmentStatus;
   queueStatus: PatientQueueStatus;
+  isInConsultation: boolean;
   bookingSource: AppointmentSource;
   price: number;
   createdAt: Date;
@@ -75,9 +76,10 @@ const AppointmentSchema = new Schema<IAppointment>(
     },
     queueStatus: {
       type: String,
-      enum: ['reception', 'waiting', 'called'],
+      enum: ['reception', 'waiting', 'called', 'attending'],
       default: 'called',
     },
+    isInConsultation: { type: Boolean, default: false },
     bookingSource: {
       type: String,
       enum: ['WhatsApp', 'Walk-in'],
@@ -91,6 +93,14 @@ const AppointmentSchema = new Schema<IAppointment>(
 AppointmentSchema.index(
   { queueStatus: 1 },
   { unique: true, partialFilterExpression: { queueStatus: 'waiting' } }
+);
+AppointmentSchema.index(
+  { isInConsultation: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { isInConsultation: true },
+    name: 'unique_current_consultation',
+  }
 );
 
 export default models.Appointment ||

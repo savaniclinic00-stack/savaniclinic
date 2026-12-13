@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import PatientRegistrationForm, { type PatientRegistrationData } from '@/components/PatientRegistrationForm';
@@ -9,7 +9,7 @@ import MedicineInventorySearch from '@/components/MedicineInventorySearch';
 import MedicineSourceSelect from '@/components/MedicineSourceSelect';
 import { calculateQuantityToDispense } from '@/lib/medicine-prescription';
 import {
-  Filter, CheckCircle, Clock, Search, Loader2, Plus, X, Trash2, AlertTriangle, Pencil,
+  Filter, CheckCircle, Clock, ChevronDown, Search, Loader2, Plus, X, Trash2, AlertTriangle, Pencil,
   Users, Eye, Pill,
 } from 'lucide-react';
 import { DEPARTMENTS, SERVICE_CATALOG, getServiceByDepartment } from '@/lib/departments';
@@ -180,6 +180,7 @@ function toPatient(a: Appointment): Patient {
 export default function PatientManagementPage() {
   const [activeCategory, setActiveCategory] = useState('All');
   const [patients, setPatients] = useState<Patient[]>([]);
+  const [patientRefreshKey, setPatientRefreshKey] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<'all' | 'attended' | 'pending'>('all');
@@ -187,6 +188,8 @@ export default function PatientManagementPage() {
   const [patientNumberQuery, setPatientNumberQuery] = useState('');
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
   const [showAddPatient, setShowAddPatient] = useState(false);
+  const [updatingPatientId, setUpdatingPatientId] = useState<string | null>(null);
+  const [processingError, setProcessingError] = useState<string | null>(null);
   const [deletingPatientId, setDeletingPatientId] = useState<string | null>(null);
   const [patientToDelete, setPatientToDelete] = useState<Patient | null>(null);
   const [deleteError, setDeleteError] = useState('');
@@ -202,6 +205,9 @@ export default function PatientManagementPage() {
   const [isLoadingInventory, setIsLoadingInventory] = useState(false);
   const [isSavingMedicine, setIsSavingMedicine] = useState(false);
   const medicineRequestId = useRef(0);
+  const refreshPatientsAfterRelease = useCallback(() => {
+    setPatientRefreshKey(current => current + 1);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -262,7 +268,7 @@ export default function PatientManagementPage() {
       if (requestTimeout !== undefined) window.clearTimeout(requestTimeout);
       controller?.abort();
     };
-  }, []);
+  }, [patientRefreshKey]);
 
   async function createPatient(data: PatientRegistrationData) {
     const response = await fetch('/api/appointments', {
@@ -284,6 +290,41 @@ export default function PatientManagementPage() {
       throw new Error('Received an invalid patient response.');
     }
     setPatients(current => [toPatient(result as Appointment), ...current]);
+  }
+
+  async function updateProcessingStatus(patientId: string, status: Patient['status']) {
+    const patient = patients.find(item => item.id === patientId);
+    if (!patient || patient.status === status || updatingPatientId) return;
+
+    setUpdatingPatientId(patientId);
+    setProcessingError(null);
+    try {
+      const response = await fetch(`/api/appointments/${encodeURIComponent(patientId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: status === 'attended' ? 'Completed' : 'Confirmed' }),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        const message = result && typeof result === 'object' &&
+          'error' in result && typeof result.error === 'string'
+          ? result.error
+          : 'Could not update processing status. Please try again.';
+        throw new Error(message);
+      }
+
+      setPatients(current => current.map(item =>
+        item.id === patientId ? { ...item, status } : item
+      ));
+    } catch (updateError) {
+      setProcessingError(
+        updateError instanceof Error
+          ? updateError.message
+          : 'Could not update processing status. Please try again.'
+      );
+    } finally {
+      setUpdatingPatientId(null);
+    }
   }
 
   async function confirmDeletePatient() {
@@ -533,7 +574,10 @@ export default function PatientManagementPage() {
           <p className="mt-1 text-sm text-slate-500">Track and manage patient appointments by department</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <PatientQueue role="doctor" />
+          <PatientQueue
+            role="doctor"
+            onPatientReleased={refreshPatientsAfterRelease}
+          />
           <button type="button" onClick={() => setShowAddPatient(true)}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2">
             <Plus className="h-4 w-4" /> Add Patient
@@ -554,9 +598,9 @@ export default function PatientManagementPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="medicine-dialog-title"
-            className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-slate-50 shadow-2xl"
+            className="flex max-h-[calc(100dvh-2rem)] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-slate-50 shadow-2xl"
           >
-            <header className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white/95 px-5 py-4 backdrop-blur sm:px-7">
+            <header className="z-10 flex shrink-0 items-center justify-between border-b border-slate-200 bg-white/95 px-5 py-4 backdrop-blur sm:px-7">
               <div>
                 <h2 id="medicine-dialog-title" className="text-lg font-semibold text-slate-900">
                   Medicines for {medicinePatient.name}
@@ -576,8 +620,8 @@ export default function PatientManagementPage() {
               </button>
             </header>
 
-            <div className="space-y-5 p-4 sm:p-6">
-              <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70 sm:p-5">
+            <div className="grid min-h-0 flex-1 grid-cols-1 items-start gap-5 overflow-y-auto p-4 sm:p-6 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)] lg:items-stretch">
+              <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70 sm:p-5 lg:min-h-0 lg:overflow-y-auto">
                 <div className="mb-4 flex items-center gap-3">
                   <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-600/10">
                     <Pill className="h-5 w-5" />
@@ -727,7 +771,7 @@ export default function PatientManagementPage() {
                       />
                     </label>
                   </div>
-                  <div className="flex justify-end gap-2">
+                  <div className="sticky bottom-0 z-10 -mx-4 -mb-4 flex justify-end gap-2 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur sm:-mx-5 sm:-mb-5 sm:px-5">
                     {editingMedicine && (
                       <button
                         type="button"
@@ -750,7 +794,7 @@ export default function PatientManagementPage() {
                 </form>
               </section>
 
-              <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70 sm:p-5">
+              <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70 sm:p-5 lg:min-h-0 lg:overflow-y-auto">
                 <div className="mb-4 flex items-center justify-between">
                   <div>
                     <h3 className="text-sm font-semibold text-slate-900">Saved medicines</h3>
@@ -935,6 +979,11 @@ export default function PatientManagementPage() {
           </div>
         </div>
 
+        {processingError && (
+          <div role="alert" className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            {processingError}
+          </div>
+        )}
         <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200/70 shadow-sm">
           {isLoading ? (
             <div className="flex items-center justify-center gap-2 py-16 text-slate-500">
@@ -949,7 +998,7 @@ export default function PatientManagementPage() {
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Phone number</th>
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Patient code</th>
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Department</th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Visit date</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Processings</th>
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Status</th>
                     <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-500">Actions</th>
                   </tr>
@@ -981,7 +1030,33 @@ export default function PatientManagementPage() {
                       <td className="whitespace-nowrap px-4 py-3 text-slate-600">{p.phoneNumber || '—'}</td>
                       <td className="px-4 py-3 text-slate-600">{p.patientCode || '—'}</td>
                       <td className="px-4 py-3 text-slate-600">{p.category || '—'}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">{p.date}</td>
+                      <td className="px-4 py-3">
+                        <div className="relative inline-flex">
+                          <select
+                            aria-label={`Processing status for ${p.name}`}
+                            value={p.status}
+                            disabled={!!updatingPatientId}
+                            onChange={event => {
+                              if (event.target.value === 'pending' || event.target.value === 'attended') {
+                                void updateProcessingStatus(p.id, event.target.value);
+                              }
+                            }}
+                            className={`w-36 appearance-none rounded-full border py-2.5 pl-4 pr-10 text-sm font-semibold shadow-sm outline-none transition focus:ring-4 disabled:cursor-wait disabled:opacity-70 ${
+                              p.status === 'attended'
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 focus:border-emerald-400 focus:ring-emerald-500/10'
+                                : 'border-amber-200 bg-amber-50 text-amber-800 focus:border-amber-400 focus:ring-amber-500/10'
+                            }`}
+                          >
+                            <option value="pending">Pending</option>
+                            <option value="attended">Attended</option>
+                          </select>
+                          {updatingPatientId === p.id ? (
+                            <Loader2 className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-slate-500" />
+                          ) : (
+                            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                          )}
+                        </div>
+                      </td>
                       <td className="px-4 py-3">
                         {p.status === 'attended' ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-emerald-600/20">

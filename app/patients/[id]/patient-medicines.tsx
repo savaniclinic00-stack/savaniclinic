@@ -420,7 +420,7 @@ export default function PatientMedicines({
 
       {!readOnly && isOpen && (
         <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/40 p-2 backdrop-blur-sm sm:p-4"
           onMouseDown={event => {
             if (event.target === event.currentTarget && !isSaving) setIsOpen(false);
           }}
@@ -429,9 +429,9 @@ export default function PatientMedicines({
             role="dialog"
             aria-modal="true"
             aria-labelledby="patient-medicine-dialog-title"
-            className="w-full max-w-xl rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200"
+            className="flex max-h-[calc(100dvh-1rem)] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200 sm:max-h-[calc(100dvh-2rem)]"
           >
-            <header className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+            <header className="flex shrink-0 items-center justify-between border-b border-slate-100 px-5 py-4">
               <div>
                 <h2 id="patient-medicine-dialog-title" className="text-lg font-semibold text-slate-900">
                   {editingMedicine ? 'Edit medicine' : 'Add medicine'}
@@ -449,7 +449,7 @@ export default function PatientMedicines({
               </button>
             </header>
 
-            <form onSubmit={saveMedicine} className="space-y-4 p-5">
+            <form onSubmit={saveMedicine} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
               {formError && (
                 <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
                   {formError}
@@ -584,7 +584,7 @@ export default function PatientMedicines({
                   />
                 </label>
               </div>
-              <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+              <div className="sticky bottom-0 z-10 -mx-5 -mb-5 flex justify-end gap-3 border-t border-slate-100 bg-white/95 px-5 py-4 backdrop-blur">
                 <button
                   type="button"
                   disabled={isSaving}

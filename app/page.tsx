@@ -188,11 +188,29 @@ export default function StatisticsPage() {
     async function loadStats() {
       try {
         const date = getLocalDate();
-        const response = await fetch(`/api/reports/stats?date=${date}`, {
+        const statsUrl = `/api/reports/stats?date=${date}`;
+        const requestOptions = {
           cache: 'no-store',
           signal: controller.signal,
-        });
-        if (!response.ok) throw new Error('Failed to load Statistics KPIs');
+        } as const;
+        let response = await fetch(statsUrl, requestOptions);
+        if (response.status === 401) {
+          const refreshResponse = await fetch('/api/auth/refresh', {
+            method: 'POST',
+            signal: controller.signal,
+          });
+          if (refreshResponse.ok) {
+            response = await fetch(statsUrl, requestOptions);
+          }
+        }
+        if (!response.ok) {
+          const errorBody: unknown = await response.json();
+          const serverMessage = errorBody && typeof errorBody === 'object' &&
+            'error' in errorBody && typeof errorBody.error === 'string'
+            ? errorBody.error
+            : `HTTP ${response.status}`;
+          throw new Error(`Could not load statistics: ${serverMessage}`);
+        }
         const data: unknown = await response.json();
         if (!isStatisticsKpis(data)) {
           throw new Error('Statistics response is missing numeric values');
@@ -201,7 +219,9 @@ export default function StatisticsPage() {
       } catch (error) {
         if (controller.signal.aborted) return;
         console.error('Could not load Statistics KPIs:', error);
-        setStatsError('Could not load statistics. Please refresh the page to try again.');
+        setStatsError(
+          error instanceof Error ? error.message : 'Could not load statistics.'
+        );
       } finally {
         if (!controller.signal.aborted) setIsLoadingStats(false);
       }

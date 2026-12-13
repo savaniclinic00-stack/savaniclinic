@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Send, Stethoscope } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Info, Loader2, Send, Stethoscope } from 'lucide-react';
 
 interface QueuePatient {
   _id: string;
@@ -14,6 +14,7 @@ interface QueuePatient {
 interface QueueSnapshot {
   nextPatient: QueuePatient | null;
   waitingPatient: QueuePatient | null;
+  attendingPatient: QueuePatient | null;
   pendingCount: number;
 }
 
@@ -32,6 +33,7 @@ function isQueueSnapshot(value: unknown): value is QueueSnapshot {
   const queue = value as Record<string, unknown>;
   return (queue.nextPatient === null || isQueuePatient(queue.nextPatient)) &&
     (queue.waitingPatient === null || isQueuePatient(queue.waitingPatient)) &&
+    (queue.attendingPatient === null || isQueuePatient(queue.attendingPatient)) &&
     typeof queue.pendingCount === 'number';
 }
 
@@ -42,11 +44,18 @@ function getErrorMessage(value: unknown, fallback: string) {
   return fallback;
 }
 
-export default function PatientQueue({ role }: { role: 'doctor' | 'receptionist' }) {
+export default function PatientQueue({
+  role,
+  onPatientReleased,
+}: {
+  role: 'doctor' | 'receptionist';
+  onPatientReleased?: () => void;
+}) {
   const [queue, setQueue] = useState<QueueSnapshot | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState('');
+  const lastAttendingPatientId = useRef<string | null>(null);
 
   const loadQueue = useCallback(async () => {
     try {
@@ -54,6 +63,13 @@ export default function PatientQueue({ role }: { role: 'doctor' | 'receptionist'
       const result: unknown = await response.json();
       if (!response.ok) throw new Error(getErrorMessage(result, 'Could not load the patient queue.'));
       if (!isQueueSnapshot(result)) throw new Error('Received an invalid patient queue response.');
+      if (role === 'doctor') {
+        const attendingPatientId = result.attendingPatient?._id ?? null;
+        if (attendingPatientId && attendingPatientId !== lastAttendingPatientId.current) {
+          onPatientReleased?.();
+        }
+        lastAttendingPatientId.current = attendingPatientId;
+      }
       setQueue(result);
       setError('');
     } catch (loadError) {
@@ -61,14 +77,20 @@ export default function PatientQueue({ role }: { role: 'doctor' | 'receptionist'
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [onPatientReleased, role]);
 
   useEffect(() => {
-    const initialLoadId = window.setTimeout(() => void loadQueue(), 0);
-    const intervalId = window.setInterval(() => void loadQueue(), 4000);
+    const refreshVisibleQueue = () => {
+      if (document.visibilityState === 'visible') void loadQueue();
+    };
+
+    const initialLoadId = window.setTimeout(refreshVisibleQueue, 0);
+    const intervalId = window.setInterval(refreshVisibleQueue, 5000);
+    document.addEventListener('visibilitychange', refreshVisibleQueue);
     return () => {
       window.clearTimeout(initialLoadId);
       window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', refreshVisibleQueue);
     };
   }, [loadQueue]);
 
@@ -93,23 +115,27 @@ export default function PatientQueue({ role }: { role: 'doctor' | 'receptionist'
     }
   }
 
-  const patient = role === 'doctor' ? queue?.waitingPatient : queue?.nextPatient;
+  const patient = queue?.nextPatient;
   const waitingCount = role === 'doctor'
-    ? Number(!!queue?.waitingPatient)
-    : (queue?.pendingCount ?? 0) + Number(!!queue?.waitingPatient);
+    ? (queue?.pendingCount ?? 0) + Number(!!queue?.waitingPatient)
+    : (queue?.pendingCount ?? 0) + Number(!!queue?.nextPatient);
   const canAdvance = role === 'doctor'
-    ? !!queue?.waitingPatient
-    : !!queue?.nextPatient && !queue.waitingPatient;
+    ? !!queue?.nextPatient && !queue.waitingPatient && !queue.attendingPatient
+    : !!queue?.nextPatient;
 
   return (
-    <div className="flex flex-col items-start gap-1">
+    <div className="relative z-30 inline-flex shrink-0">
       <button
         type="button"
         disabled={isLoading || isUpdating || !canAdvance}
         onClick={() => void updateQueue(role === 'receptionist' ? patient?._id : undefined)}
-        title={role === 'receptionist' && queue?.waitingPatient
-          ? `${queue.waitingPatient.patientName} is waiting for the doctor to call`
-          : `${waitingCount} patient${waitingCount === 1 ? '' : 's'} waiting`}
+        title={role === 'doctor' && queue?.attendingPatient
+          ? `Complete ${queue.attendingPatient.patientName} before calling the next patient`
+          : role === 'doctor' && queue?.waitingPatient
+            ? `Waiting for reception to send ${queue.waitingPatient.patientName}`
+            : role === 'receptionist' && queue?.nextPatient
+              ? `The doctor requested ${queue.nextPatient.patientName}`
+            : `${waitingCount} patient${waitingCount === 1 ? '' : 's'} waiting`}
         aria-label={`${role === 'doctor' ? 'Call next' : 'Send next patient'}; ${waitingCount} waiting`}
         className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold text-white shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50 ${
           role === 'doctor' ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-sky-700 hover:bg-sky-800'
@@ -123,10 +149,49 @@ export default function PatientQueue({ role }: { role: 'doctor' | 'receptionist'
           {waitingCount}
         </span>
       </button>
-      {error && (
-        <span role="alert" className="max-w-56 text-xs text-rose-700">
-          {error}
-        </span>
+      {(queue?.attendingPatient || queue?.waitingPatient ||
+        (role === 'receptionist' && queue?.nextPatient) || error) && (
+        <div className="absolute right-0 top-full z-50 mt-2 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-2">
+          {role === 'doctor' && queue?.attendingPatient && (
+            <div role="status" className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-left shadow-lg shadow-slate-900/10">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <div>
+                <p className="text-xs font-semibold text-amber-900">Consultation in progress</p>
+                <p className="mt-0.5 text-xs leading-5 text-amber-800">
+                  Complete or cancel {queue.attendingPatient.patientName}&apos;s visit before calling the next patient.
+                </p>
+              </div>
+            </div>
+          )}
+          {role === 'doctor' && queue?.waitingPatient && !queue.attendingPatient && (
+            <div role="status" className="flex items-start gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-3 text-left shadow-lg shadow-slate-900/10">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" />
+              <div>
+                <p className="text-xs font-semibold text-indigo-900">Waiting for reception</p>
+                <p className="mt-0.5 text-xs leading-5 text-indigo-800">
+                  Reception needs to send {queue.waitingPatient.patientName} to the doctor dashboard.
+                </p>
+              </div>
+            </div>
+          )}
+          {role === 'receptionist' && queue?.nextPatient && (
+            <div role="status" className="flex items-start gap-2.5 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-3 text-left shadow-lg shadow-slate-900/10">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
+              <div>
+                <p className="text-xs font-semibold text-sky-900">Doctor requested a patient</p>
+                <p className="mt-0.5 text-xs leading-5 text-sky-800">
+                  Send {queue.nextPatient.patientName} to the doctor dashboard.
+                </p>
+              </div>
+            </div>
+          )}
+          {error && (
+            <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-left shadow-lg shadow-slate-900/10">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+              <p className="text-xs leading-5 text-rose-800">{error}</p>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

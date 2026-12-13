@@ -62,7 +62,7 @@ export default async function PatientDetailPage({
 
   await connectDB();
   const patient = await Appointment.findById(id).select('-photoDataUrl').lean();
-  if (!patient || patient.queueStatus === 'reception') notFound();
+  if (!patient || patient.queueStatus === 'reception' || patient.queueStatus === 'waiting') notFound();
 
   const statusClass = patient.status === 'Completed'
     ? 'bg-emerald-50 text-emerald-700 ring-emerald-600/20'

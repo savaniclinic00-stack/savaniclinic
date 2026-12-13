@@ -14,7 +14,8 @@ type RouteContext = { params: Promise<{ id: string }> };
 async function findPatient(id: string, role: 'doctor' | 'receptionist') {
   if (!Types.ObjectId.isValid(id)) return null;
   const patient = await Appointment.findById(id).select('_id queueStatus').lean();
-  if (!patient || (role === 'doctor' && patient.queueStatus === 'reception')) return null;
+  if (!patient || (role === 'doctor' &&
+    (patient.queueStatus === 'reception' || patient.queueStatus === 'waiting'))) return null;
   return patient;
 }
 

@@ -47,10 +47,17 @@ export async function PATCH(
     for (const field of editableFields) {
       if (field in body) allowedUpdates[field] = body[field];
     }
+    if (
+      auth.user.role === 'doctor' &&
+      (body.status === 'Completed' || body.status === 'Cancelled')
+    ) {
+      allowedUpdates.queueStatus = 'called';
+      allowedUpdates.isInConsultation = false;
+    }
 
     const appointment = await Appointment.findOneAndUpdate(
       auth.user.role === 'doctor'
-        ? { _id: id, queueStatus: { $ne: 'reception' } }
+        ? { _id: id, queueStatus: { $nin: ['reception', 'waiting'] } }
         : { _id: id },
       { $set: allowedUpdates },
       { returnDocument: 'after', runValidators: true }
@@ -84,7 +91,7 @@ export async function DELETE(
     const { id } = await params;
     const appointment = await Appointment.findOneAndDelete(
       auth.user.role === 'doctor'
-        ? { _id: id, queueStatus: { $ne: 'reception' } }
+        ? { _id: id, queueStatus: { $nin: ['reception', 'waiting'] } }
         : { _id: id }
     );
     if (!appointment) {

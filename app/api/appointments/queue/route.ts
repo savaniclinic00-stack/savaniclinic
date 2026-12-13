@@ -12,23 +12,43 @@ export async function GET() {
     if (auth.response) return auth.response;
     await connectDB();
 
-    const waitingPatient = await Appointment.findOne({ queueStatus: 'waiting' })
-      .select(queuePatientFields)
-      .lean();
-
     if (auth.user.role === 'doctor') {
-      return NextResponse.json({ nextPatient: null, waitingPatient, pendingCount: 0 });
+      const [nextPatient, waitingPatient, attendingPatient, pendingCount] = await Promise.all([
+        Appointment.findOne({ queueStatus: 'reception' })
+          .select(queuePatientFields)
+          .sort({ createdAt: 1 })
+          .lean(),
+        Appointment.findOne({ queueStatus: 'waiting' })
+          .select(queuePatientFields)
+          .lean(),
+        Appointment.findOne({ isInConsultation: true })
+          .select(queuePatientFields)
+          .lean(),
+        Appointment.countDocuments({ queueStatus: 'reception' }),
+      ]);
+
+      return NextResponse.json({
+        nextPatient,
+        waitingPatient,
+        attendingPatient,
+        pendingCount,
+      });
     }
 
     const [nextPatient, pendingCount] = await Promise.all([
-      Appointment.findOne({ queueStatus: 'reception' })
+      Appointment.findOne({ queueStatus: 'waiting' })
         .select(queuePatientFields)
         .sort({ createdAt: 1 })
         .lean(),
       Appointment.countDocuments({ queueStatus: 'reception' }),
     ]);
 
-    return NextResponse.json({ nextPatient, waitingPatient, pendingCount });
+    return NextResponse.json({
+      nextPatient,
+      waitingPatient: null,
+      attendingPatient: null,
+      pendingCount,
+    });
   } catch (error) {
     console.error('GET /api/appointments/queue error:', error);
     return NextResponse.json({ error: 'Failed to fetch patient queue' }, { status: 500 });
@@ -36,6 +56,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  let action: unknown;
   try {
     const auth = await authorizeRoles(['doctor', 'receptionist']);
     if (auth.response) return auth.response;
@@ -46,7 +67,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid queue action' }, { status: 400 });
     }
 
-    const action = body.action;
+    action = body.action;
     if (action === 'send-next') {
       if (auth.user.role !== 'receptionist') {
         return NextResponse.json({ error: 'Only reception can send a patient' }, { status: 403 });
@@ -56,13 +77,13 @@ export async function POST(req: NextRequest) {
       }
 
       const patient = await Appointment.findOneAndUpdate(
-        { _id: body.patientId, queueStatus: 'reception' },
-        { $set: { queueStatus: 'waiting' } },
+        { _id: body.patientId, queueStatus: 'waiting' },
+        { $set: { queueStatus: 'attending', isInConsultation: true } },
         { returnDocument: 'after', runValidators: true }
       ).select('-photoDataUrl').lean();
 
       if (!patient) {
-        return NextResponse.json({ error: 'Patient is no longer waiting at reception' }, { status: 409 });
+        return NextResponse.json({ error: 'The doctor has not requested this patient or the request is no longer active' }, { status: 409 });
       }
       return NextResponse.json(patient);
     }
@@ -71,15 +92,21 @@ export async function POST(req: NextRequest) {
       if (auth.user.role !== 'doctor') {
         return NextResponse.json({ error: 'Only a doctor can call the next patient' }, { status: 403 });
       }
+      if (await Appointment.exists({ isInConsultation: true })) {
+        return NextResponse.json(
+          { error: 'Complete or cancel the current patient before requesting the next patient.' },
+          { status: 409 }
+        );
+      }
 
       const patient = await Appointment.findOneAndUpdate(
-        { queueStatus: 'waiting' },
-        { $set: { queueStatus: 'called' } },
+        { queueStatus: 'reception' },
+        { $set: { queueStatus: 'waiting' } },
         { returnDocument: 'after', sort: { createdAt: 1 }, runValidators: true }
       ).select('-photoDataUrl').lean();
 
       if (!patient) {
-        return NextResponse.json({ error: 'There is no patient waiting to be called' }, { status: 409 });
+        return NextResponse.json({ error: 'There is no patient at reception to request' }, { status: 409 });
       }
       return NextResponse.json(patient);
     }
@@ -87,6 +114,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Unsupported queue action' }, { status: 400 });
   } catch (error) {
     if (error && typeof error === 'object' && 'code' in error && error.code === 11000) {
+      if (action === 'call-next') {
+        return NextResponse.json(
+          { error: 'A patient request is already pending or a consultation is active.' },
+          { status: 409 }
+        );
+      }
+      if (action === 'send-next') {
+        return NextResponse.json(
+          { error: 'Complete or cancel the current patient before sending the next patient.' },
+          { status: 409 }
+        );
+      }
       return NextResponse.json(
         { error: 'A patient is already waiting for the doctor. Call next before sending another.' },
         { status: 409 }
