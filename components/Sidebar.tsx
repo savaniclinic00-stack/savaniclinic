@@ -6,8 +6,6 @@ import {
   UserPlus,
   CalendarCheck,
   BarChart3,
-  FileText,
-  IndianRupee,
   ReceiptText,
   Stethoscope,
   Menu,
@@ -20,11 +18,9 @@ import SignOutButton from '@/components/SignOutButton';
 
 const navItems = [
   { icon: BarChart3, label: 'Statistics', href: '/' },
+  { icon: CalendarCheck, label: 'Appointments', href: '/appointments' },
   { icon: UserPlus, label: 'Patients', href: '/patients' },
- /* { icon: CalendarCheck, label: 'Scheduled Visits', href: '/visits' },*/
- /* { icon: FileText, label: 'Reports', href: '/reports' }, */
   { icon: ReceiptText, label: 'Billing', href: '/billing' },
- /* { icon: IndianRupee, label: 'Price', href: '/price' }, */
   { icon: Package, label: 'Inventory', href: '/inventory' },
   { icon: UsersRound, label: 'Receptionists', href: '/receptionists' },
 ];
@@ -85,7 +81,7 @@ export default function Sidebar() {
           </p>
           <ul className="space-y-1">
             {navItems.map((item) => {
-              const isActive = pathname === item.href;
+              const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
               const Icon = item.icon;
               return (
                 <li key={item.href}>

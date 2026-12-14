@@ -99,14 +99,29 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      const patientFilter: { _id?: string; queueStatus: 'reception' } = {
+        queueStatus: 'reception',
+      };
+      if ('patientId' in body) {
+        if (typeof body.patientId !== 'string' || !Types.ObjectId.isValid(body.patientId)) {
+          return NextResponse.json({ error: 'Invalid patient ID' }, { status: 400 });
+        }
+        patientFilter._id = body.patientId;
+      }
+
       const patient = await Appointment.findOneAndUpdate(
-        { queueStatus: 'reception' },
+        patientFilter,
         { $set: { queueStatus: 'waiting' } },
         { returnDocument: 'after', sort: { createdAt: 1 }, runValidators: true }
       ).select('-photoDataUrl').lean();
 
       if (!patient) {
-        return NextResponse.json({ error: 'There is no patient at reception to request' }, { status: 409 });
+        return NextResponse.json(
+          { error: patientFilter._id
+            ? 'This patient is no longer waiting at reception'
+            : 'There is no patient at reception to request' },
+          { status: 409 }
+        );
       }
       return NextResponse.json(patient);
     }

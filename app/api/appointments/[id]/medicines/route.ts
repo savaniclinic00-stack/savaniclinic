@@ -11,21 +11,27 @@ import { calculateQuantityToDispense, isPositiveFiniteNumber } from '@/lib/medic
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-async function findPatient(id: string, role: 'doctor' | 'receptionist') {
+async function findPatient(
+  id: string,
+  role: 'doctor' | 'receptionist',
+  allowQueued = false
+) {
   if (!Types.ObjectId.isValid(id)) return null;
-  const patient = await Appointment.findById(id).select('_id queueStatus').lean();
-  if (!patient || (role === 'doctor' &&
+  const patient = await Appointment.findById(id)
+    .select('_id queueStatus phoneNumber createdAt preferredDate department')
+    .lean();
+  if (!patient || (!allowQueued && role === 'doctor' &&
     (patient.queueStatus === 'reception' || patient.queueStatus === 'waiting'))) return null;
   return patient;
 }
 
-export async function GET(_req: NextRequest, { params }: RouteContext) {
+export async function GET(req: NextRequest, { params }: RouteContext) {
   try {
     const auth = await authorizeRoles(['doctor', 'receptionist']);
     if (auth.response) return auth.response;
     const { id } = await params;
     await connectDB();
-    const patient = await findPatient(id, auth.user.role);
+    const patient = await findPatient(id, auth.user.role, true);
     if (!patient) {
       return NextResponse.json({ error: 'Patient not found' }, { status: 404 });
     }
@@ -33,7 +39,7 @@ export async function GET(_req: NextRequest, { params }: RouteContext) {
     const medicines = await Medicine.find({ patientId: patient._id })
       .sort({ createdAt: -1 })
       .lean();
-    return NextResponse.json(medicines.map(medicine => ({
+    const currentMedicines = medicines.map(medicine => ({
       ...medicine,
       source: medicine.source ?? 'other',
       inventoryItemId: medicine.inventoryItemId?.toString() ?? '',
@@ -41,7 +47,46 @@ export async function GET(_req: NextRequest, { params }: RouteContext) {
       inventoryUnit: medicine.inventoryUnit ?? '',
       unitPrice: medicine.unitPrice ?? 0,
       lineTotal: medicine.lineTotal ?? 0,
-    })));
+    }));
+
+    if (new URL(req.url).searchParams.get('includePrevious') !== 'true') {
+      return NextResponse.json(currentMedicines);
+    }
+
+    const previousVisits = await Appointment.find({
+      phoneNumber: patient.phoneNumber,
+      _id: { $ne: patient._id },
+      createdAt: { $lte: patient.createdAt },
+    })
+      .select('_id preferredDate department createdAt')
+      .sort({ createdAt: -1 })
+      .lean();
+    const previousVisitById = new Map(
+      previousVisits.map(visit => [visit._id.toString(), visit])
+    );
+    const previousMedicines = await Medicine.find({
+      patientId: { $in: previousVisits.map(visit => visit._id) },
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return NextResponse.json({
+      currentMedicines,
+      previousMedicines: previousMedicines.map(medicine => {
+        const visit = previousVisitById.get(medicine.patientId.toString());
+        return {
+          ...medicine,
+          source: medicine.source ?? 'other',
+          inventoryItemId: medicine.inventoryItemId?.toString() ?? '',
+          quantityToDispense: medicine.quantityToDispense ?? null,
+          inventoryUnit: medicine.inventoryUnit ?? '',
+          unitPrice: medicine.unitPrice ?? 0,
+          lineTotal: medicine.lineTotal ?? 0,
+          visitDate: visit?.preferredDate || visit?.createdAt.toISOString() || '',
+          department: visit?.department ?? '',
+        };
+      }),
+    });
   } catch (error) {
     console.error('GET /api/appointments/[id]/medicines error:', error);
     return NextResponse.json(

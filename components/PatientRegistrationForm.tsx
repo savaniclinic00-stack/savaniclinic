@@ -65,9 +65,11 @@ function emptyPatientForm(): PatientRegistrationData {
 }
 
 export default function PatientRegistrationForm({
+  title = 'Add Patient',
   onClose,
   onCreate,
 }: {
+  title?: string;
   onClose: () => void;
   onCreate: (data: PatientRegistrationData) => Promise<void>;
 }) {
@@ -141,7 +143,7 @@ export default function PatientRegistrationForm({
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white/95 px-5 py-4 backdrop-blur">
           <div>
             <h2 id="patient-registration-title" className="text-lg font-semibold text-slate-900">
-              Add Patient
+              {title}
             </h2>
             <p className="mt-0.5 text-sm text-slate-500">Enter patient and appointment details.</p>
           </div>

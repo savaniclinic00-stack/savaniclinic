@@ -62,7 +62,28 @@ export default async function PatientDetailPage({
 
   await connectDB();
   const patient = await Appointment.findById(id).select('-photoDataUrl').lean();
-  if (!patient || patient.queueStatus === 'reception' || patient.queueStatus === 'waiting') notFound();
+  if (!patient) notFound();
+  const patientVisits = await Appointment.find({ phoneNumber: patient.phoneNumber })
+    .select('-photoDataUrl')
+    .sort({ createdAt: -1 })
+    .lean();
+  const profileValue = (field: 'photoUrl' | 'patientCode' | 'history' | 'sex' | 'age' | 'knownCaseOf' | 'sensitiveTo' | 'pastPersonalHistory') =>
+    patient[field]?.trim()
+      ? patient[field]
+      : patientVisits.find(visit => visit[field]?.trim())?.[field] || '';
+  const patientProfile = {
+    ...patient,
+    photoUrl: profileValue('photoUrl'),
+    patientCode: profileValue('patientCode'),
+    history: profileValue('history'),
+    sex: profileValue('sex'),
+    age: profileValue('age'),
+    knownCaseOf: profileValue('knownCaseOf'),
+    sensitiveTo: profileValue('sensitiveTo'),
+    pastPersonalHistory: profileValue('pastPersonalHistory'),
+  };
+  const previousVisits = patientVisits.filter(visit => visit._id.toString() !== id);
+  const waitingForReception = patient.queueStatus === 'reception' || patient.queueStatus === 'waiting';
 
   const statusClass = patient.status === 'Completed'
     ? 'bg-emerald-50 text-emerald-700 ring-emerald-600/20'
@@ -82,9 +103,9 @@ export default async function PatientDetailPage({
 
       <section className="overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-slate-200/70">
         <header className="flex flex-col gap-3 bg-gradient-to-br from-white via-white to-indigo-50/70 p-4 sm:flex-row sm:items-center sm:gap-4 sm:p-4">
-          {patient.photoUrl ? (
+          {patientProfile.photoUrl ? (
             <Image
-              src={patient.photoUrl}
+              src={patientProfile.photoUrl}
               alt={`${patient.patientName} photo`}
               width={56}
               height={56}
@@ -105,7 +126,7 @@ export default async function PatientDetailPage({
               {patient.patientName}
             </h1>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-              <span>{patient.patientCode || 'No patient code'}</span>
+              <span>{patientProfile.patientCode || 'No patient code'}</span>
               <span className="hidden h-1 w-1 rounded-full bg-slate-300 sm:block" />
               <span>{patient.department}</span>
               {patient.phoneNumber && (
@@ -121,35 +142,37 @@ export default async function PatientDetailPage({
             <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ${statusClass}`}>
               {patient.status}
             </span>
-            <EditPatientButton
-              patientId={id}
-              initialValues={{
-                patientName: patient.patientName ?? '',
-                phoneNumber: patient.phoneNumber ?? '',
-                patientType: patient.patientType ?? 'New Patient',
-                department: patient.department ?? '',
-                assignedDoctor: patient.assignedDoctor ?? '',
-                preferredDate: patient.preferredDate ?? '',
-                preferredTime: patient.preferredTime ?? '',
-                symptoms: patient.symptoms ?? '',
-                patientCode: patient.patientCode ?? '',
-                history: patient.history ?? '',
-                sex: patient.sex ?? '',
-                age: patient.age ?? '',
-                knownCaseOf: patient.knownCaseOf ?? '',
-                sensitiveTo: patient.sensitiveTo ?? '',
-                pastPersonalHistory: patient.pastPersonalHistory ?? '',
-                remarks: patient.remarks ?? '',
-                temperature: patient.temperature ?? '',
-                bloodPressure: patient.bloodPressure ?? '',
-                weight: patient.weight ?? '',
-                rbs: patient.rbs ?? '',
-                spo2: patient.spo2 ?? '',
-                investigationFindings: patient.investigationFindings ?? '',
-                status: patient.status ?? 'Confirmed',
-                price: String(patient.price ?? 0),
-              }}
-            />
+            {!waitingForReception && (
+              <EditPatientButton
+                patientId={id}
+                initialValues={{
+                  patientName: patient.patientName ?? '',
+                  phoneNumber: patient.phoneNumber ?? '',
+                  patientType: patient.patientType ?? 'New Patient',
+                  department: patient.department ?? '',
+                  assignedDoctor: patient.assignedDoctor ?? '',
+                  preferredDate: patient.preferredDate ?? '',
+                  preferredTime: patient.preferredTime ?? '',
+                  symptoms: patient.symptoms ?? '',
+                  patientCode: patientProfile.patientCode ?? '',
+                  history: patientProfile.history ?? '',
+                  sex: patientProfile.sex ?? '',
+                  age: patientProfile.age ?? '',
+                  knownCaseOf: patientProfile.knownCaseOf ?? '',
+                  sensitiveTo: patientProfile.sensitiveTo ?? '',
+                  pastPersonalHistory: patientProfile.pastPersonalHistory ?? '',
+                  remarks: patient.remarks ?? '',
+                  temperature: patient.temperature ?? '',
+                  bloodPressure: patient.bloodPressure ?? '',
+                  weight: patient.weight ?? '',
+                  rbs: patient.rbs ?? '',
+                  spo2: patient.spo2 ?? '',
+                  investigationFindings: patient.investigationFindings ?? '',
+                  status: patient.status ?? 'Confirmed',
+                  price: String(patient.price ?? 0),
+                }}
+              />
+            )}
           </div>
         </header>
 
@@ -178,9 +201,9 @@ export default async function PatientDetailPage({
             />
             <dl className="grid gap-2 sm:grid-cols-2">
               <Detail label="Phone number" value={patient.phoneNumber} />
-              <Detail label="Patient code" value={patient.patientCode} />
-              <Detail label="Sex" value={patient.sex} />
-              <Detail label="Age" value={patient.age} />
+              <Detail label="Patient code" value={patientProfile.patientCode} />
+              <Detail label="Sex" value={patientProfile.sex} />
+              <Detail label="Age" value={patientProfile.age} />
             </dl>
           </section>
 
@@ -191,10 +214,10 @@ export default async function PatientDetailPage({
               description="Relevant patient background"
             />
             <dl className="grid gap-2 sm:grid-cols-2">
-              <Detail label="History" value={patient.history} />
-              <Detail label="Known case of" value={patient.knownCaseOf} />
-              <Detail label="Sensitive to" value={patient.sensitiveTo} />
-              <Detail label="Past / personal history" value={patient.pastPersonalHistory} />
+              <Detail label="History" value={patientProfile.history} />
+              <Detail label="Known case of" value={patientProfile.knownCaseOf} />
+              <Detail label="Sensitive to" value={patientProfile.sensitiveTo} />
+              <Detail label="Past / personal history" value={patientProfile.pastPersonalHistory} />
             </dl>
           </section>
 
@@ -213,7 +236,13 @@ export default async function PatientDetailPage({
             </dl>
           </section>
 
-          <PatientMedicines patientId={id} />
+          <PatientMedicines
+            patientId={id}
+            patientName={patient.patientName}
+            currentVisitDate={patient.preferredDate}
+            currentDepartment={patient.department}
+            readOnly={waitingForReception}
+          />
 
           <section className="rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200/70">
             <SectionHeading
@@ -227,6 +256,51 @@ export default async function PatientDetailPage({
             </dl>
           </section>
         </div>
+
+        <section className="border-t border-slate-100 bg-slate-50/60 p-3">
+          <SectionHeading
+            icon={CalendarDays}
+            title="Previous visits"
+            description="Visit-specific details are preserved for this patient"
+          />
+          {previousVisits.length ? (
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              {previousVisits.map(visit => (
+                <article key={visit._id.toString()} className="rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200/70">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-semibold text-slate-900">
+                        {visit.preferredDate || visit.createdAt.toISOString().slice(0, 10)} · {visit.department}
+                      </h3>
+                      <p className="mt-0.5 text-[11px] text-slate-500">
+                        {visit.preferredTime || 'Time not recorded'} · {visit.patientType}
+                      </p>
+                    </div>
+                    {visit.appointmentDeletedAt && (
+                      <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                        Appointment removed
+                      </span>
+                    )}
+                  </div>
+                  <dl className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                    <Detail label="Symptoms / complaint" value={visit.symptoms} />
+                    <Detail label="Remarks" value={visit.remarks} />
+                    <Detail label="Temperature (°C)" value={visit.temperature} />
+                    <Detail label="Blood pressure (mmHg)" value={visit.bloodPressure} />
+                    <Detail label="Weight (kg)" value={visit.weight} />
+                    <Detail label="RBS (mg/dL)" value={visit.rbs} />
+                    <Detail label="SpO2 (%)" value={visit.spo2} />
+                    <Detail label="Investigation findings" value={visit.investigationFindings} />
+                  </dl>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-xl bg-white px-3 py-4 text-center text-xs text-slate-500 ring-1 ring-slate-200/70">
+              No previous visits recorded.
+            </p>
+          )}
+        </section>
       </section>
     </main>
   );

@@ -34,6 +34,8 @@ export interface IAppointment extends Document {
   queueStatus: PatientQueueStatus;
   isInConsultation: boolean;
   bookingSource: AppointmentSource;
+  registeredByRole: 'doctor' | 'receptionist' | null;
+  appointmentDeletedAt: Date | null;
   price: number;
   createdAt: Date;
   updatedAt: Date;
@@ -85,6 +87,12 @@ const AppointmentSchema = new Schema<IAppointment>(
       enum: ['WhatsApp', 'Walk-in'],
       default: 'Walk-in',
     },
+    registeredByRole: {
+      type: String,
+      enum: ['doctor', 'receptionist'],
+      default: null,
+    },
+    appointmentDeletedAt: { type: Date, default: null },
     price: { type: Number, default: 0 },
   },
   { timestamps: true, collection: 'appointments' }

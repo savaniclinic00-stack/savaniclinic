@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
     if (existingBill) return NextResponse.json(existingBill);
 
     const appointment = await Appointment.findOneAndUpdate(
-      { _id: appointmentId, status: 'Completed' },
+      { _id: appointmentId, status: 'Completed', appointmentDeletedAt: null },
       { $set: { price: body.amount } },
       { returnDocument: 'after', runValidators: true }
     ).lean();
@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Appointment not found' }, { status: 404 });
       }
       return NextResponse.json(
-        { error: 'Bills can only be issued for completed appointments' },
+        { error: 'Bills can only be issued for completed active appointments' },
         { status: 409 }
       );
     }

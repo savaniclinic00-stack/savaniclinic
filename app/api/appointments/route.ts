@@ -55,7 +55,9 @@ async function uploadPatientPhoto(photoDataUrl: string) {
 
 // GET /api/appointments — list every appointment, newest first.
 // Supports optional ?status=Confirmed|Completed|Cancelled and
-// ?department=Cardiology query filters used by the dashboard.
+// ?department=Cardiology query filters used by the dashboard. Doctors can
+// also provide receptionistAddedFrom/receptionistAddedUntil ISO timestamps
+// to list receptionist registrations created within that time range.
 export async function GET(req: NextRequest) {
   try {
     const auth = await authorizeRoles(['doctor', 'receptionist']);
@@ -65,11 +67,47 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const status = searchParams.get('status');
     const department = searchParams.get('department');
+    const receptionistAddedFrom = searchParams.get('receptionistAddedFrom');
+    const receptionistAddedUntil = searchParams.get('receptionistAddedUntil');
+    const includeArchived = searchParams.get('includeArchived') === 'true';
 
     const filter: Record<string, unknown> = {};
     if (status && status !== 'all') filter.status = status;
     if (department && department !== 'All') filter.department = department;
-    if (auth.user.role === 'doctor') {
+    if (includeArchived && auth.user.role !== 'doctor') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+    if (!includeArchived) filter.appointmentDeletedAt = null;
+
+    if (receptionistAddedFrom !== null || receptionistAddedUntil !== null) {
+      if (auth.user.role !== 'doctor') {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      }
+
+      const start = receptionistAddedFrom ? new Date(receptionistAddedFrom) : null;
+      const end = receptionistAddedUntil ? new Date(receptionistAddedUntil) : null;
+      if (
+        !start ||
+        !end ||
+        Number.isNaN(start.getTime()) ||
+        Number.isNaN(end.getTime()) ||
+        start.toISOString() !== receptionistAddedFrom ||
+        end.toISOString() !== receptionistAddedUntil ||
+        end.getTime() <= start.getTime() ||
+        end.getTime() - start.getTime() > 26 * 60 * 60 * 1000
+      ) {
+        return NextResponse.json({ error: 'Invalid receptionist registration date range' }, { status: 400 });
+      }
+
+      filter.createdAt = { $gte: start, $lt: end };
+      filter.$or = [
+        { registeredByRole: 'receptionist' },
+        {
+          registeredByRole: { $exists: false },
+          queueStatus: { $in: ['reception', 'waiting'] },
+        },
+      ];
+    } else if (auth.user.role === 'doctor' && !includeArchived) {
       filter.queueStatus = { $nin: ['reception', 'waiting'] };
     }
 
@@ -197,6 +235,7 @@ export async function POST(req: NextRequest) {
       investigationFindings: body.investigationFindings ?? '',
       status: body.status ?? 'Confirmed',
       bookingSource: 'Walk-in',
+      registeredByRole: auth.user.role,
       price: body.price ?? 0,
     };
 

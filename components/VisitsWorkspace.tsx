@@ -466,7 +466,13 @@ export default function VisitsPage() {
                       </dl>
                     </section>
                     <div className="sm:col-span-2 xl:col-span-3">
-                      <PatientMedicines patientId={appt._id} readOnly />
+                      <PatientMedicines
+                        patientId={appt._id}
+                        patientName={appt.patientName}
+                        currentVisitDate={appt.preferredDate}
+                        currentDepartment={appt.department}
+                        readOnly
+                      />
                     </div>
                   </div>
                 </section>

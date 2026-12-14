@@ -20,7 +20,7 @@ export async function GET(
       return NextResponse.json({ error: 'Unknown report type' }, { status: 404 });
     }
 
-    const appointments = await Appointment.find({}).lean();
+    const appointments = await Appointment.find({ appointmentDeletedAt: null }).lean();
     const csv = buildReportCsv(def.id, appointments as any);
 
     await ReportLog.findOneAndUpdate(

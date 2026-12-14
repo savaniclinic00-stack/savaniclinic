@@ -81,7 +81,7 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -89,19 +89,58 @@ export async function DELETE(
     if (auth.response) return auth.response;
     await connectDB();
     const { id } = await params;
-    const appointment = await Appointment.findOneAndDelete(
-      auth.user.role === 'doctor'
-        ? { _id: id, queueStatus: { $nin: ['reception', 'waiting'] } }
-        : { _id: id }
-    );
+    const searchParams = new URL(req.url).searchParams;
+    const preservePatient = searchParams.get('preservePatient') === 'true';
+    const permanentlyDeletePatient = searchParams.get('permanent') === 'true';
+    if (preservePatient && permanentlyDeletePatient) {
+      return NextResponse.json({ error: 'Choose either appointment removal or patient deletion' }, { status: 400 });
+    }
+    if (preservePatient && auth.user.role !== 'doctor') {
+      return NextResponse.json({ error: 'Only doctors can remove an appointment while preserving its patient record' }, { status: 403 });
+    }
+    if (permanentlyDeletePatient) {
+      const patient = await Appointment.findById(id).select('phoneNumber').lean();
+      if (!patient) {
+        return NextResponse.json({ error: 'Appointment not found' }, { status: 404 });
+      }
+
+      const patientAppointments = patient.phoneNumber
+        ? await Appointment.find({ phoneNumber: patient.phoneNumber }).select('_id').lean()
+        : [{ _id: patient._id }];
+      const appointmentIds = patientAppointments.map(visit => visit._id);
+      await Medicine.deleteMany({ patientId: { $in: appointmentIds } });
+      await Appointment.deleteMany({ _id: { $in: appointmentIds } });
+      return NextResponse.json({ status: 'deleted' });
+    }
+
+    const appointment = preservePatient
+      ? await Appointment.findOneAndUpdate(
+          {
+            _id: id,
+            queueStatus: { $nin: ['reception', 'waiting'] },
+            appointmentDeletedAt: null,
+          },
+          {
+            $set: {
+              appointmentDeletedAt: new Date(),
+              queueStatus: 'called',
+              isInConsultation: false,
+            },
+          },
+          { returnDocument: 'after', runValidators: true }
+        )
+      : await Appointment.findOneAndDelete(
+          auth.user.role === 'doctor'
+            ? { _id: id, queueStatus: { $nin: ['reception', 'waiting'] } }
+            : { _id: id }
+        );
     if (!appointment) {
       return NextResponse.json(
         { error: 'Appointment not found' },
         { status: 404 }
       );
     }
-    await Medicine.deleteMany({ patientId: id });
-    return NextResponse.json({ status: 'deleted' });
+    return NextResponse.json({ status: preservePatient ? 'appointment removed' : 'deleted' });
   } catch (error) {
     console.error('DELETE /api/appointments/[id] error:', error);
     return NextResponse.json(

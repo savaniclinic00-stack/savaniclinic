@@ -17,7 +17,7 @@ export async function GET() {
     if (auth.response) return auth.response;
     await connectDB();
 
-    const appointments = await Appointment.find({}).lean();
+    const appointments = await Appointment.find({ appointmentDeletedAt: null }).lean();
     const logs = await ReportLog.find({});
     const logById = new Map(logs.map((l) => [l.reportId, l]));
 

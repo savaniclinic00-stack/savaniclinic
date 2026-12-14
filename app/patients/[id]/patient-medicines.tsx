@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Eye, EyeOff, Loader2, Pencil, Pill, Plus, Trash2, X } from 'lucide-react';
 import MedicineInventorySearch from '@/components/MedicineInventorySearch';
 import MedicineSourceSelect from '@/components/MedicineSourceSelect';
@@ -20,6 +20,11 @@ interface Medicine {
   unitPrice: number;
   lineTotal: number;
   createdAt: string;
+}
+
+interface PreviousMedicine extends Medicine {
+  visitDate: string;
+  department: string;
 }
 
 interface InventoryOption {
@@ -69,6 +74,14 @@ function isMedicine(value: unknown): value is Medicine {
     typeof medicine.lineTotal === 'number';
 }
 
+function isPreviousMedicine(value: unknown): value is PreviousMedicine {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const medicine = value as Record<string, unknown>;
+  return isMedicine(value) &&
+    typeof medicine.visitDate === 'string' &&
+    typeof medicine.department === 'string';
+}
+
 function isInventoryOption(value: unknown): value is InventoryOption {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;
@@ -82,18 +95,26 @@ function isInventoryOption(value: unknown): value is InventoryOption {
 
 export default function PatientMedicines({
   patientId,
+  patientName,
+  currentVisitDate,
+  currentDepartment,
   readOnly = false,
 }: {
   patientId: string;
+  patientName: string;
+  currentVisitDate: string;
+  currentDepartment: string;
   readOnly?: boolean;
 }) {
   const [medicines, setMedicines] = useState<Medicine[]>([]);
+  const [previousMedicines, setPreviousMedicines] = useState<PreviousMedicine[]>([]);
   const [inventoryItems, setInventoryItems] = useState<InventoryOption[]>([]);
   const [isLoadingInventory, setIsLoadingInventory] = useState(false);
   const [visibleMedicineDetails, setVisibleMedicineDetails] = useState<Set<string>>(() => new Set());
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [isOpen, setIsOpen] = useState(false);
+  const [showAllMedicineHistory, setShowAllMedicineHistory] = useState(false);
   const [editingMedicine, setEditingMedicine] = useState<Medicine | null>(null);
   const [form, setForm] = useState(emptyMedicineForm);
   const [quantityCustomized, setQuantityCustomized] = useState(false);
@@ -102,13 +123,14 @@ export default function PatientMedicines({
   const [medicineToDelete, setMedicineToDelete] = useState<Medicine | null>(null);
   const [deleteError, setDeleteError] = useState('');
   const [deletingMedicineId, setDeletingMedicineId] = useState<string | null>(null);
+  const medicineHistoryRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     let cancelled = false;
 
     async function loadMedicines() {
       try {
-        const response = await fetch(`/api/appointments/${encodeURIComponent(patientId)}/medicines`, {
+        const response = await fetch(`/api/appointments/${encodeURIComponent(patientId)}/medicines?includePrevious=true`, {
           cache: 'no-store',
         });
         const result: unknown = await response.json();
@@ -118,10 +140,17 @@ export default function PatientMedicines({
             : 'Could not load medicines.';
           throw new Error(typeof message === 'string' ? message : 'Could not load medicines.');
         }
-        if (!Array.isArray(result) || !result.every(isMedicine)) {
+        if (!result || typeof result !== 'object' ||
+          !('currentMedicines' in result) || !Array.isArray(result.currentMedicines) ||
+          !result.currentMedicines.every(isMedicine) ||
+          !('previousMedicines' in result) || !Array.isArray(result.previousMedicines) ||
+          !result.previousMedicines.every(isPreviousMedicine)) {
           throw new Error('Received an invalid medicines response.');
         }
-        if (!cancelled) setMedicines(result);
+        if (!cancelled) {
+          setMedicines(result.currentMedicines);
+          setPreviousMedicines(result.previousMedicines);
+        }
       } catch (error) {
         if (!cancelled) {
           setLoadError(error instanceof Error ? error.message : 'Could not load medicines.');
@@ -136,6 +165,12 @@ export default function PatientMedicines({
       cancelled = true;
     };
   }, [patientId]);
+
+  useEffect(() => {
+    if (showAllMedicineHistory) {
+      medicineHistoryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [showAllMedicineHistory]);
 
   async function loadInventory() {
     setIsLoadingInventory(true);
@@ -164,6 +199,7 @@ export default function PatientMedicines({
     setForm(emptyMedicineForm);
     setQuantityCustomized(false);
     setFormError('');
+    setShowAllMedicineHistory(false);
     setIsOpen(true);
     void loadInventory();
   }
@@ -199,6 +235,7 @@ export default function PatientMedicines({
       instructions: medicine.instructions,
     });
     setFormError('');
+    setShowAllMedicineHistory(false);
     setIsOpen(true);
     void loadInventory();
   }
@@ -323,9 +360,10 @@ export default function PatientMedicines({
               <Pill className="h-3.5 w-3.5" />
             </span>
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">
-                Medicines{medicines.length > 0 ? ` (${medicines.length})` : ''}
-              </h2>
+              <h2 className="text-sm font-semibold text-slate-900">Medicine history</h2>
+              <p className="text-[10px] text-slate-500">
+                {previousMedicines.length + medicines.length} prescription(s)
+              </p>
             </div>
           </div>
           {!readOnly && (
@@ -348,72 +386,111 @@ export default function PatientMedicines({
           <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
             {loadError}
           </div>
-        ) : medicines.length ? (
-          <div className="grid gap-1.5">
-            {medicines.map(medicine => (
-              <article key={medicine._id} className="rounded-lg border border-slate-200 px-2 py-1.5">
-                <div className="flex min-w-0 items-center gap-1">
-                  <h3 className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-900">
-                    {medicine.medicineName}
-                  </h3>
-                  {!readOnly && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => toggleMedicineDetails(medicine._id)}
-                        aria-label={`${visibleMedicineDetails.has(medicine._id) ? 'Hide' : 'Show'} details for ${medicine.medicineName}`}
-                        aria-expanded={visibleMedicineDetails.has(medicine._id)}
-                        className="inline-flex shrink-0 items-center justify-center rounded-md p-1 text-slate-500 transition hover:bg-indigo-50 hover:text-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      >
-                        {visibleMedicineDetails.has(medicine._id)
-                          ? <EyeOff className="h-3.5 w-3.5" />
-                          : <Eye className="h-3.5 w-3.5" />}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openEditForm(medicine)}
-                        aria-label={`Edit ${medicine.medicineName}`}
-                        className="inline-flex shrink-0 items-center justify-center rounded-md p-1 text-indigo-600 transition hover:bg-indigo-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMedicineToDelete(medicine);
-                          setDeleteError('');
-                        }}
-                        disabled={deletingMedicineId === medicine._id}
-                        aria-label={`Delete ${medicine.medicineName}`}
-                        className="inline-flex shrink-0 items-center justify-center rounded-md p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-500 disabled:opacity-50"
-                      >
-                        {deletingMedicineId === medicine._id
-                          ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          : <Trash2 className="h-3.5 w-3.5" />}
-                      </button>
-                    </>
-                  )}
-                </div>
-                {(readOnly || visibleMedicineDetails.has(medicine._id)) && (
-                  <div className="mt-1 border-t border-slate-100 pt-1 text-[11px] leading-4 text-slate-600">
-                    <p>{medicine.source === 'inventory' ? 'Our inventory' : 'Other'}</p>
-                    <p>{medicine.dosage} · {medicine.frequency} · {medicine.duration}</p>
-                    {medicine.source === 'inventory' && medicine.quantityToDispense != null && (
-                      <p className="mt-0.5 font-medium text-indigo-700">
-                        {medicine.quantityToDispense} {medicine.inventoryUnit} · ₹{medicine.lineTotal.toFixed(2)}
-                      </p>
-                    )}
-                    {medicine.instructions && (
-                      <p className="mt-0.5 whitespace-pre-wrap text-slate-500">{medicine.instructions}</p>
-                    )}
-                  </div>
-                )}
-              </article>
-            ))}
-          </div>
         ) : (
-          <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-2 py-3 text-center">
-            <p className="text-xs text-slate-500">No medicines recorded</p>
+          <div className="space-y-3">
+            <section>
+              <h3 className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                Previous medicine ({previousMedicines.length})
+              </h3>
+              {previousMedicines.length ? (
+                <div className="grid gap-1.5">
+                  {previousMedicines.map(medicine => (
+                    <article key={medicine._id} className="rounded-lg border border-slate-200 bg-slate-50/70 px-2 py-1.5">
+                      <h4 className="truncate text-xs font-semibold text-slate-900">{medicine.medicineName}</h4>
+                      <p className="text-[10px] text-slate-500">
+                        {medicine.visitDate || 'Previous visit'}{medicine.department ? ` · ${medicine.department}` : ''}
+                      </p>
+                      <p className="text-[11px] leading-4 text-slate-600">
+                        {medicine.dosage} · {medicine.frequency} · {medicine.duration}
+                      </p>
+                      {medicine.instructions && (
+                        <p className="whitespace-pre-wrap text-[11px] leading-4 text-slate-500">
+                          {medicine.instructions}
+                        </p>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-2 py-2 text-center text-[11px] text-slate-500">
+                  No previous medicine recorded
+                </p>
+              )}
+            </section>
+
+            <section>
+              <h3 className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-700">
+                Current medicine ({medicines.length})
+              </h3>
+              {medicines.length ? (
+                <div className="grid gap-1.5">
+                  {medicines.map(medicine => (
+                    <article key={medicine._id} className="rounded-lg border border-slate-200 px-2 py-1.5">
+                      <div className="flex min-w-0 items-center gap-1">
+                        <h4 className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-900">
+                          {medicine.medicineName}
+                        </h4>
+                        {!readOnly && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => toggleMedicineDetails(medicine._id)}
+                              aria-label={`${visibleMedicineDetails.has(medicine._id) ? 'Hide' : 'Show'} details for ${medicine.medicineName}`}
+                              aria-expanded={visibleMedicineDetails.has(medicine._id)}
+                              className="inline-flex shrink-0 items-center justify-center rounded-md p-1 text-slate-500 transition hover:bg-indigo-50 hover:text-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            >
+                              {visibleMedicineDetails.has(medicine._id)
+                                ? <EyeOff className="h-3.5 w-3.5" />
+                                : <Eye className="h-3.5 w-3.5" />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditForm(medicine)}
+                              aria-label={`Edit ${medicine.medicineName}`}
+                              className="inline-flex shrink-0 items-center justify-center rounded-md p-1 text-indigo-600 transition hover:bg-indigo-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMedicineToDelete(medicine);
+                                setDeleteError('');
+                              }}
+                              disabled={deletingMedicineId === medicine._id}
+                              aria-label={`Delete ${medicine.medicineName}`}
+                              className="inline-flex shrink-0 items-center justify-center rounded-md p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-500 disabled:opacity-50"
+                            >
+                              {deletingMedicineId === medicine._id
+                                ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                : <Trash2 className="h-3.5 w-3.5" />}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                      {(readOnly || visibleMedicineDetails.has(medicine._id)) && (
+                        <div className="mt-1 border-t border-slate-100 pt-1 text-[11px] leading-4 text-slate-600">
+                          <p>{medicine.source === 'inventory' ? 'Our inventory' : 'Other'}</p>
+                          <p>{medicine.dosage} · {medicine.frequency} · {medicine.duration}</p>
+                          {medicine.source === 'inventory' && medicine.quantityToDispense != null && (
+                            <p className="mt-0.5 font-medium text-indigo-700">
+                              {medicine.quantityToDispense} {medicine.inventoryUnit} · ₹{medicine.lineTotal.toFixed(2)}
+                            </p>
+                          )}
+                          {medicine.instructions && (
+                            <p className="mt-0.5 whitespace-pre-wrap text-slate-500">{medicine.instructions}</p>
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-2 py-2 text-center">
+                  <p className="text-[11px] text-slate-500">No medicine prescribed during this visit</p>
+                </div>
+              )}
+            </section>
           </div>
         )}
       </section>
@@ -429,18 +506,20 @@ export default function PatientMedicines({
             role="dialog"
             aria-modal="true"
             aria-labelledby="patient-medicine-dialog-title"
-            className="flex max-h-[calc(100dvh-1rem)] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200 sm:max-h-[calc(100dvh-2rem)]"
+            className="flex max-h-[calc(100dvh-1rem)] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-slate-50 shadow-2xl ring-1 ring-slate-200 sm:max-h-[calc(100dvh-2rem)]"
           >
-            <header className="flex shrink-0 items-center justify-between border-b border-slate-100 px-5 py-4">
+            <header className="z-10 flex shrink-0 items-center justify-between border-b border-slate-200 bg-white/95 px-5 py-4 backdrop-blur sm:px-7">
               <div>
                 <h2 id="patient-medicine-dialog-title" className="text-lg font-semibold text-slate-900">
-                  {editingMedicine ? 'Edit medicine' : 'Add medicine'}
+                  Medicines for {patientName}
                 </h2>
-                <p className="mt-1 text-sm text-slate-500">Choose where this medicine comes from, then enter the prescription.</p>
+                <p className="mt-1 text-sm text-slate-500">
+                  Add and review medicines recorded for this patient.
+                </p>
               </div>
               <button
                 type="button"
-                aria-label="Close add medicine form"
+                aria-label="Close medicines"
                 disabled={isSaving}
                 onClick={() => setIsOpen(false)}
                 className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
@@ -449,7 +528,20 @@ export default function PatientMedicines({
               </button>
             </header>
 
-            <form onSubmit={saveMedicine} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+            <div className="grid min-h-0 flex-1 grid-cols-1 items-start gap-5 overflow-y-auto p-4 sm:p-6 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)] lg:items-stretch">
+              <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70 sm:p-5 lg:min-h-0 lg:overflow-y-auto">
+                <div className="mb-4 flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-600/10">
+                    <Pill className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      {editingMedicine ? 'Edit medicine' : 'Add medicine'}
+                    </h3>
+                    <p className="text-xs text-slate-500">Enter details as prescribed by the clinician.</p>
+                  </div>
+                </div>
+                <form onSubmit={saveMedicine} className="space-y-4">
               {formError && (
                 <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
                   {formError}
@@ -604,6 +696,224 @@ export default function PatientMedicines({
               </div>
             </form>
           </section>
+
+          <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70 sm:p-5 lg:min-h-0 lg:overflow-y-auto">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">Medicine history</h3>
+                <p className="mt-0.5 text-xs text-slate-500">Prescriptions from this and earlier visits.</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  aria-expanded={showAllMedicineHistory}
+                  aria-controls="patient-all-medicine-history"
+                  onClick={() => setShowAllMedicineHistory(current => !current)}
+                  className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                >
+                  {showAllMedicineHistory ? 'Hide history' : 'View history'}
+                </button>
+                {!isLoading && !loadError && (
+                  <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
+                    {medicines.length + previousMedicines.length}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {isLoading ? (
+              <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500">
+                <Loader2 className="h-4 w-4 animate-spin" /> Loading medicines...
+              </div>
+            ) : loadError ? (
+              <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+                {loadError}
+              </div>
+            ) : (
+              <div className="space-y-5">
+                <section>
+                  <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-indigo-700">
+                    Current medicine ({medicines.length})
+                  </h4>
+                  {medicines.length ? (
+                    <div className="space-y-3">
+                      {medicines.map(medicine => (
+                        <article key={medicine._id} className="rounded-xl border border-slate-200 p-4">
+                          <div className="flex items-start gap-3">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+                              <Pill className="h-4 w-4" />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <h5 className="font-semibold text-slate-900">{medicine.medicineName}</h5>
+                              <p className="mt-0.5 text-xs font-medium text-indigo-700">
+                                {medicine.source === 'inventory'
+                                  ? `Our inventory · ${medicine.quantityToDispense ?? 0} ${medicine.inventoryUnit} · ₹${medicine.lineTotal.toFixed(2)}`
+                                  : 'Other · not billed'}
+                              </p>
+                              <p className="mt-1 text-sm text-slate-600">
+                                {medicine.dosage} · {medicine.frequency} · {medicine.duration}
+                              </p>
+                              {medicine.instructions && (
+                                <p className="mt-2 whitespace-pre-wrap text-sm leading-5 text-slate-500">
+                                  {medicine.instructions}
+                                </p>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => openEditForm(medicine)}
+                              aria-label={`Edit ${medicine.medicineName}`}
+                              className="inline-flex shrink-0 items-center justify-center rounded-lg p-2 text-indigo-600 transition hover:bg-indigo-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="rounded-xl border border-dashed border-indigo-100 bg-indigo-50/40 px-4 py-5 text-center text-xs text-slate-500">
+                      No medicine has been prescribed during this visit yet.
+                    </p>
+                  )}
+                </section>
+
+                <section>
+                  <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Previous medicine ({previousMedicines.length})
+                  </h4>
+                  {previousMedicines.length ? (
+                    <div className="space-y-3">
+                      {previousMedicines.map(medicine => (
+                        <article key={medicine._id} className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                          <div className="flex items-start gap-3">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
+                              <Pill className="h-4 w-4" />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <h5 className="font-semibold text-slate-900">{medicine.medicineName}</h5>
+                              <p className="mt-0.5 text-xs text-slate-500">
+                                {medicine.visitDate || 'Previous visit'}{medicine.department ? ` · ${medicine.department}` : ''}
+                              </p>
+                              <p className="mt-1 text-sm text-slate-600">
+                                {medicine.dosage} · {medicine.frequency} · {medicine.duration}
+                              </p>
+                              {medicine.instructions && (
+                                <p className="mt-2 whitespace-pre-wrap text-sm leading-5 text-slate-500">
+                                  {medicine.instructions}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="rounded-xl border border-dashed border-slate-200 px-4 py-5 text-center text-xs text-slate-500">
+                      No previous medicine recorded.
+                    </p>
+                  )}
+                </section>
+              </div>
+            )}
+          </section>
+
+          {showAllMedicineHistory && (
+            <section
+              ref={medicineHistoryRef}
+              id="patient-all-medicine-history"
+              aria-labelledby="patient-all-medicine-history-title"
+              className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70 sm:p-5 lg:col-span-2"
+            >
+              <div className="mb-4 flex items-start justify-between gap-3">
+                <div>
+                  <h3 id="patient-all-medicine-history-title" className="text-sm font-semibold text-slate-900">
+                    All medicine history
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Prescriptions for {patientName}, grouped by visit.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAllMedicineHistory(false)}
+                  className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                >
+                  Close history
+                </button>
+              </div>
+              {isLoading ? (
+                <div className="flex items-center justify-center gap-2 py-6 text-sm text-slate-500">
+                  <Loader2 className="h-4 w-4 animate-spin" /> Loading medicine history...
+                </div>
+              ) : loadError ? (
+                <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+                  {loadError}
+                </div>
+              ) : medicines.length || previousMedicines.length ? (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {medicines.map(medicine => (
+                    <article key={`current-${medicine._id}`} className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <h4 className="font-semibold text-slate-900">{medicine.medicineName}</h4>
+                        <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                          Current visit
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {currentVisitDate || 'Current visit'}{currentDepartment ? ` · ${currentDepartment}` : ''}
+                      </p>
+                      <p className="mt-2 text-sm text-slate-700">
+                        {medicine.dosage} · {medicine.frequency} · {medicine.duration}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {medicine.source === 'inventory'
+                          ? `Inventory · ${medicine.quantityToDispense ?? 0} ${medicine.inventoryUnit} · ₹${medicine.lineTotal.toFixed(2)}`
+                          : 'Other · not billed'}
+                      </p>
+                      {medicine.instructions && (
+                        <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-600">
+                          {medicine.instructions}
+                        </p>
+                      )}
+                    </article>
+                  ))}
+                  {previousMedicines.map(medicine => (
+                    <article key={`previous-${medicine._id}`} className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <h4 className="font-semibold text-slate-900">{medicine.medicineName}</h4>
+                        <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                          Previous visit
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {medicine.visitDate || 'Previous visit'}{medicine.department ? ` · ${medicine.department}` : ''}
+                      </p>
+                      <p className="mt-2 text-sm text-slate-700">
+                        {medicine.dosage} · {medicine.frequency} · {medicine.duration}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {medicine.source === 'inventory'
+                          ? `Inventory · ${medicine.quantityToDispense ?? 0} ${medicine.inventoryUnit} · ₹${medicine.lineTotal.toFixed(2)}`
+                          : 'Other · not billed'}
+                      </p>
+                      {medicine.instructions && (
+                        <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-600">
+                          {medicine.instructions}
+                        </p>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p className="rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-500">
+                  No medicine history recorded for this patient.
+                </p>
+              )}
+            </section>
+          )}
+        </div>
+        </section>
         </div>
       )}
 

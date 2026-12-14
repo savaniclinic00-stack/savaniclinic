@@ -40,6 +40,7 @@ export async function GET(req: NextRequest) {
       byDepartment,
     ] = await Promise.all([
         Appointment.aggregate([
+          { $match: { appointmentDeletedAt: null } },
           {
             $group: {
               _id: null,
@@ -137,6 +138,7 @@ export async function GET(req: NextRequest) {
           createdAt: { $gte: thirtyDaysAgo },
         }),
         Appointment.aggregate([
+          { $match: { appointmentDeletedAt: null } },
           { $group: { _id: '$department', count: { $sum: 1 } } },
           { $sort: { count: -1 } },
         ]),

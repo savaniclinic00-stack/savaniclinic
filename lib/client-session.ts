@@ -76,7 +76,7 @@ export function rememberClientSession(user: SessionUser) {
 
 export function loadClientSession(force = false): Promise<ClientSession> {
   if (!force && cached) return Promise.resolve(cached);
-  if (!force && pendingLoad) return pendingLoad;
+  if (pendingLoad) return pendingLoad;
 
   const generation = loadGeneration;
   const request = fetch('/api/auth/session', { cache: 'no-store' })
