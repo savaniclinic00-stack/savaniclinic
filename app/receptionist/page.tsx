@@ -6,6 +6,7 @@ import Link from 'next/link';
 import EditPatientButton, { type PatientValues } from '@/app/patients/[id]/edit-patient-button';
 import PatientRegistrationForm, { type PatientRegistrationData } from '@/components/PatientRegistrationForm';
 import PatientQueue from '@/components/PatientQueue';
+import PatientPhotoViewer from '@/components/PatientPhotoViewer';
 import { getServiceByDepartment } from '@/lib/departments';
 import {
   ArrowRight,
@@ -120,6 +121,7 @@ export default function ReceptionistDashboard() {
   const [appointmentToDelete, setAppointmentToDelete] = useState<Appointment | null>(null);
   const [deleteError, setDeleteError] = useState('');
   const today = getLocalDate();
+  const [selectedAppointmentDate, setSelectedAppointmentDate] = useState(today);
 
   useEffect(() => {
     let cancelled = false;
@@ -197,9 +199,10 @@ export default function ReceptionistDashboard() {
     }
   }
 
-  const todayAppointments = appointments
-    .filter(appointment => appointment.preferredDate === today)
+  const selectedDayAppointments = appointments
+    .filter(appointment => appointment.preferredDate === selectedAppointmentDate)
     .sort((first, second) => first.preferredTime.localeCompare(second.preferredTime));
+  const todayAppointments = appointments.filter(appointment => appointment.preferredDate === today);
   const waitingToday = todayAppointments.filter(appointment => appointment.status === 'Confirmed').length;
   const completedToday = todayAppointments.filter(appointment => appointment.status === 'Completed').length;
   const stats = [
@@ -374,25 +377,41 @@ export default function ReceptionistDashboard() {
         <section className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/70">
           <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
             <div>
-              <h2 className="font-semibold text-slate-900">Today&apos;s appointments</h2>
+              <h2 className="font-semibold text-slate-900">
+                {selectedAppointmentDate === today ? "Today's appointments" : 'Appointments'}
+              </h2>
               <p className="mt-0.5 text-xs text-slate-500">Sorted by scheduled time</p>
             </div>
-            <Link href="/receptionist/visits" className="inline-flex items-center gap-1 text-sm font-semibold text-indigo-600 hover:text-indigo-700">
-              View all <ArrowRight className="h-4 w-4" />
-            </Link>
+            <div className="flex items-center gap-2">
+              <label className="relative flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 shadow-sm focus-within:border-indigo-400 focus-within:ring-4 focus-within:ring-indigo-500/10">
+                <CalendarDays className="h-4 w-4 shrink-0 text-indigo-600" aria-hidden="true" />
+                <span className="sr-only">Choose appointment date</span>
+                <input
+                  type="date"
+                  aria-label="Choose appointment date"
+                  value={selectedAppointmentDate}
+                  onChange={event => setSelectedAppointmentDate(event.target.value)}
+                  className="w-[130px] border-0 bg-transparent p-0 text-xs text-slate-700 outline-none"
+                />
+              </label>
+              <Link href="/receptionist/visits" className="inline-flex items-center gap-1 text-sm font-semibold text-indigo-600 hover:text-indigo-700">
+                View all <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
           </header>
 
           {isLoading ? (
             <div className="flex items-center justify-center gap-2 py-14 text-sm text-slate-500">
               <Loader2 className="h-4 w-4 animate-spin" /> Loading appointments...
             </div>
-          ) : todayAppointments.length ? (
+          ) : selectedDayAppointments.length ? (
             <div className="divide-y divide-slate-100">
-              {todayAppointments.slice(0, 8).map(appointment => (
+              {selectedDayAppointments.map(appointment => (
                 <div key={appointment._id} className="flex items-center gap-2 px-3 py-3.5 transition hover:bg-slate-50 sm:gap-3 sm:px-5">
-                  <Link
-                    href={`/receptionist/patients/${encodeURIComponent(appointment._id)}`}
-                    className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  <PatientPhotoViewer
+                    patientId={appointment._id}
+                    patientName={appointment.patientName}
+                    className="rounded-xl"
                   >
                     {appointment.photoUrl ? (
                       <Image
@@ -401,13 +420,18 @@ export default function ReceptionistDashboard() {
                         width={40}
                         height={40}
                         unoptimized
-                        className="h-10 w-10 shrink-0 rounded-xl object-cover"
+                        className="h-10 w-10 rounded-xl object-cover"
                       />
                     ) : (
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-xs font-semibold text-indigo-600">
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-xs font-semibold text-indigo-600">
                         {getInitials(appointment.patientName)}
                       </span>
                     )}
+                  </PatientPhotoViewer>
+                  <Link
+                    href={`/receptionist/patients/${encodeURIComponent(appointment._id)}`}
+                    className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-slate-900">{appointment.patientName}</p>
                       <p className="mt-0.5 truncate text-xs text-slate-500">
@@ -458,8 +482,10 @@ export default function ReceptionistDashboard() {
           ) : (
             <div className="px-5 py-12 text-center">
               <CalendarDays className="mx-auto h-7 w-7 text-slate-300" />
-              <p className="mt-2 text-sm font-medium text-slate-700">No appointments scheduled today</p>
-              <p className="mt-1 text-xs text-slate-500">New and upcoming visits will appear here.</p>
+              <p className="mt-2 text-sm font-medium text-slate-700">
+                No appointments scheduled for {selectedAppointmentDate === today ? 'today' : selectedAppointmentDate}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">Choose another date to view its schedule.</p>
             </div>
           )}
         </section>
@@ -482,15 +508,19 @@ export default function ReceptionistDashboard() {
           ) : appointments.length ? (
             <div className="divide-y divide-slate-100">
               {appointments.slice(0, 6).map(appointment => (
-                <Link
+                <div
                   key={appointment._id}
-                  href={`/receptionist/patients/${encodeURIComponent(appointment._id)}`}
                   className="flex items-center gap-3 px-5 py-3.5 transition hover:bg-slate-50"
                 >
+                  <PatientPhotoViewer
+                    patientId={appointment._id}
+                    patientName={appointment.patientName}
+                    className="rounded-xl"
+                  >
                   {appointment.photoUrl ? (
                     <Image
                       src={appointment.photoUrl}
-                      alt={`${appointment.patientName} photo`}
+                      alt=""
                       width={36}
                       height={36}
                       unoptimized
@@ -501,14 +531,20 @@ export default function ReceptionistDashboard() {
                       <UserRound className="h-4 w-4" />
                     </span>
                   )}
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium text-slate-900">{appointment.patientName}</span>
-                    <span className="mt-0.5 block truncate text-xs text-slate-500">
-                      {appointment.phoneNumber} <span className="px-1 text-slate-300">·</span> {appointment.department}
+                  </PatientPhotoViewer>
+                  <Link
+                    href={`/receptionist/patients/${encodeURIComponent(appointment._id)}`}
+                    className="flex min-w-0 flex-1 items-center gap-3"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium text-slate-900">{appointment.patientName}</span>
+                      <span className="mt-0.5 block truncate text-xs text-slate-500">
+                        {appointment.phoneNumber} <span className="px-1 text-slate-300">·</span> {appointment.department}
+                      </span>
                     </span>
-                  </span>
-                  <ArrowRight className="h-4 w-4 shrink-0 text-slate-300" />
-                </Link>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-slate-300" />
+                  </Link>
+                </div>
               ))}
             </div>
           ) : (

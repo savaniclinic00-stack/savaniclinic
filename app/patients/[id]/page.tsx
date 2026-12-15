@@ -16,6 +16,7 @@ import Appointment from '@/models/Appointments';
 import { getAuthenticatedUser } from '@/lib/auth';
 import EditPatientButton from './edit-patient-button';
 import PatientMedicines from './patient-medicines';
+import PatientPhotoViewer from '@/components/PatientPhotoViewer';
 
 function Detail({ label, value }: { label: string; value: string | number | null | undefined }) {
   return (
@@ -103,20 +104,22 @@ export default async function PatientDetailPage({
 
       <section className="overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-slate-200/70">
         <header className="flex flex-col gap-3 bg-gradient-to-br from-white via-white to-indigo-50/70 p-4 sm:flex-row sm:items-center sm:gap-4 sm:p-4">
-          {patientProfile.photoUrl ? (
-            <Image
-              src={patientProfile.photoUrl}
-              alt={`${patient.patientName} photo`}
-              width={56}
-              height={56}
-              unoptimized
-              className="h-14 w-14 shrink-0 rounded-xl object-cover ring-2 ring-white shadow-sm"
-            />
-          ) : (
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600 ring-2 ring-white shadow-sm">
-              <UserRound className="h-7 w-7" />
-            </div>
-          )}
+          <PatientPhotoViewer patientId={id} patientName={patient.patientName} className="rounded-xl">
+            {patientProfile.photoUrl ? (
+              <Image
+                src={patientProfile.photoUrl}
+                alt=""
+                width={56}
+                height={56}
+                unoptimized
+                className="h-14 w-14 rounded-xl object-cover ring-2 ring-white shadow-sm"
+              />
+            ) : (
+              <span className="flex h-14 w-14 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600 ring-2 ring-white shadow-sm">
+                <UserRound className="h-7 w-7" />
+              </span>
+            )}
+          </PatientPhotoViewer>
 
           <div className="min-w-0 flex-1">
             <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-indigo-600">

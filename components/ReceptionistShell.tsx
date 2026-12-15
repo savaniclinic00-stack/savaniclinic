@@ -18,7 +18,7 @@ import SignOutButton from '@/components/SignOutButton';
 const receptionistItems = [
   { label: 'Front desk', href: '/receptionist', icon: CalendarDays },
   { label: 'Patient records', href: '/receptionist/patients', icon: UsersRound },
-  { label: 'Scheduled visits', href: '/receptionist/visits', icon: CalendarCheck },
+ /* { label: 'Scheduled visits', href: '/receptionist/visits', icon: CalendarCheck },*/
   { label: 'Inventory', href: '/receptionist/inventory', icon: Package },
   { label: 'Billing', href: '/receptionist/billing', icon: ReceiptText },
 ];

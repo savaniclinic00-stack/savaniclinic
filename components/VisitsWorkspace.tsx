@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import PatientMedicines from '@/app/patients/[id]/patient-medicines';
+import PatientPhotoViewer from '@/components/PatientPhotoViewer';
 import {
   Calendar,
   Clock,
@@ -306,20 +307,26 @@ export default function VisitsPage() {
               <div className="relative z-10 flex flex-col gap-3 md:flex-row md:items-center md:justify-between pointer-events-none">
                 {/* Left: patient info */}
                 <div className="flex min-w-0 items-start gap-3">
-                  {appt.photoUrl ? (
-                    <Image
-                      src={appt.photoUrl}
-                      alt={`${appt.patientName} photo`}
-                      width={80}
-                      height={80}
-                      unoptimized
-                      className="h-20 w-20 flex-shrink-0 rounded-2xl object-cover ring-1 ring-slate-200"
-                    />
-                  ) : (
-                    <div className="flex h-20 w-20 flex-shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-50 to-sky-100 text-sm font-semibold text-indigo-700 ring-1 ring-indigo-600/10">
-                      {initials(appt.patientName)}
-                    </div>
-                  )}
+                  <PatientPhotoViewer
+                    patientId={appt._id}
+                    patientName={appt.patientName}
+                    className="rounded-2xl"
+                  >
+                    {appt.photoUrl ? (
+                      <Image
+                        src={appt.photoUrl}
+                        alt=""
+                        width={80}
+                        height={80}
+                        unoptimized
+                        className="h-20 w-20 rounded-2xl object-cover ring-1 ring-slate-200"
+                      />
+                    ) : (
+                      <span className="flex h-20 w-20 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-50 to-sky-100 text-sm font-semibold text-indigo-700 ring-1 ring-indigo-600/10">
+                        {initials(appt.patientName)}
+                      </span>
+                    )}
+                  </PatientPhotoViewer>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="font-semibold text-slate-900">
@@ -409,14 +416,20 @@ export default function VisitsPage() {
                 >
                   <div className="mb-3 flex items-center gap-3">
                     {appt.photoUrl ? (
-                      <Image
-                        src={appt.photoUrl}
-                        alt={`${appt.patientName} photo`}
-                        width={80}
-                        height={80}
-                        unoptimized
-                        className="h-20 w-20 rounded-2xl object-cover"
-                      />
+                      <PatientPhotoViewer
+                        patientId={appt._id}
+                        patientName={appt.patientName}
+                        className="rounded-2xl"
+                      >
+                        <Image
+                          src={appt.photoUrl}
+                          alt=""
+                          width={80}
+                          height={80}
+                          unoptimized
+                          className="h-20 w-20 rounded-2xl object-cover"
+                        />
+                      </PatientPhotoViewer>
                     ) : null}
                     <h4 className="text-sm font-semibold text-slate-900">Patient details</h4>
                   </div>

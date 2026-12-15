@@ -68,6 +68,7 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
       patientId: { $in: previousVisits.map(visit => visit._id) },
     })
       .sort({ createdAt: -1 })
+      .limit(5)
       .lean();
 
     return NextResponse.json({

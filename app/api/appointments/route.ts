@@ -167,13 +167,13 @@ export async function POST(req: NextRequest) {
       patientName,
       phoneNumber
     );
-    const photoDataUrl = body.photoDataUrl ?? '';
-
-    if (typeof photoDataUrl !== 'string') {
+    const photoDataUrls = body.photoDataUrls ?? (body.photoDataUrl ? [body.photoDataUrl] : []);
+    if (!Array.isArray(photoDataUrls) || photoDataUrls.length > 3 ||
+      !photoDataUrls.every(photo => typeof photo === 'string')) {
       return NextResponse.json({ error: 'Invalid patient photo' }, { status: 400 });
     }
 
-    if (photoDataUrl) {
+    for (const photoDataUrl of photoDataUrls) {
       const photoMatch = /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/]*={0,2})$/.exec(photoDataUrl);
       if (!photoMatch) {
         return NextResponse.json({ error: 'Photo must be a JPG, PNG, or WebP image' }, { status: 400 });
@@ -182,10 +182,10 @@ export async function POST(req: NextRequest) {
       const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
       const photoBytes = Math.floor((base64.length * 3) / 4) - padding;
       if (photoBytes > 2 * 1024 * 1024) {
-        return NextResponse.json({ error: 'Photo must be 2 MB or smaller' }, { status: 400 });
+        return NextResponse.json({ error: 'Each photo must be 2 MB or smaller' }, { status: 400 });
       }
     }
-    if (photoDataUrl && (
+    if (photoDataUrls.length && (
       !process.env.CLOUDINARY_CLOUD_NAME ||
       !process.env.CLOUDINARY_API_KEY ||
       !process.env.CLOUDINARY_API_SECRET
@@ -196,10 +196,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let photoUrl = '';
-    if (photoDataUrl) {
+    let photos: Array<{ url: string; takenAt: Date }> = [];
+    if (photoDataUrls.length) {
       try {
-        photoUrl = await uploadPatientPhoto(photoDataUrl);
+        photos = await Promise.all(photoDataUrls.map(async (photoDataUrl: string) => ({
+          url: await uploadPatientPhoto(photoDataUrl),
+          takenAt: new Date(),
+        })));
       } catch (error) {
         console.error('Cloudinary patient photo upload failed:', error);
         return NextResponse.json(
@@ -218,7 +221,8 @@ export async function POST(req: NextRequest) {
       preferredDate: body.preferredDate,
       preferredTime: body.preferredTime,
       symptoms: body.symptoms?.trim() || 'Not provided',
-      photoUrl,
+      photoUrl: photos.at(-1)?.url ?? '',
+      photos,
       patientCode,
       history: body.history ?? '',
       sex: body.sex ?? '',

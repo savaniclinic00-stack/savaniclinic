@@ -828,10 +828,10 @@ export default function PatientMedicines({
               <div className="mb-4 flex items-start justify-between gap-3">
                 <div>
                   <h3 id="patient-all-medicine-history-title" className="text-sm font-semibold text-slate-900">
-                    All medicine history
+                    Recent medicine history
                   </h3>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    Prescriptions for {patientName}, grouped by visit.
+                    Latest prescriptions for {patientName} from current and previous visits.
                   </p>
                 </div>
                 <button

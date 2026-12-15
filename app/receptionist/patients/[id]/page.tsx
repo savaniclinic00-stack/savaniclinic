@@ -5,6 +5,7 @@ import { Types } from 'mongoose';
 import { ArrowLeft, CalendarDays, Phone, UserRound } from 'lucide-react';
 import { connectDB } from '@/lib/mongodb';
 import Appointment from '@/models/Appointments';
+import PatientPhotoViewer from '@/components/PatientPhotoViewer';
 
 function Detail({ label, value }: { label: string; value: string | number | null | undefined }) {
   return (
@@ -26,7 +27,6 @@ export default async function ReceptionistPatientDetailPage({
   await connectDB();
   const patient = await Appointment.findById(id).select('-photoDataUrl').lean();
   if (!patient) notFound();
-
   return (
     <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
       <Link
@@ -39,20 +39,22 @@ export default async function ReceptionistPatientDetailPage({
 
       <article className="overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-slate-200/70">
         <header className="flex flex-col gap-3 bg-gradient-to-br from-white to-indigo-50 p-4 sm:flex-row sm:items-center sm:gap-4 sm:p-4">
-          {patient.photoUrl ? (
-            <Image
-              src={patient.photoUrl}
-              alt={`${patient.patientName} photo`}
-              width={56}
-              height={56}
-              unoptimized
-              className="h-14 w-14 shrink-0 rounded-xl object-cover ring-2 ring-white shadow-sm"
-            />
-          ) : (
-            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700 ring-2 ring-white shadow-sm">
-              <UserRound className="h-7 w-7" />
-            </span>
-          )}
+          <PatientPhotoViewer patientId={id} patientName={patient.patientName} className="rounded-xl">
+            {patient.photoUrl ? (
+              <Image
+                src={patient.photoUrl}
+                alt=""
+                width={56}
+                height={56}
+                unoptimized
+                className="h-14 w-14 rounded-xl object-cover ring-2 ring-white shadow-sm"
+              />
+            ) : (
+              <span className="flex h-14 w-14 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700 ring-2 ring-white shadow-sm">
+                <UserRound className="h-7 w-7" />
+              </span>
+            )}
+          </PatientPhotoViewer>
           <div className="min-w-0 flex-1">
             <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-indigo-600">Patient record</p>
             <h1 className="truncate text-xl font-semibold tracking-tight text-slate-900">

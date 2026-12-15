@@ -16,6 +16,7 @@ export interface IAppointment extends Document {
   symptoms: string;
   photoDataUrl: string;
   photoUrl: string;
+  photos: Array<{ url: string; takenAt: Date }>;
   patientCode: string;
   history: string;
   sex: string;
@@ -57,6 +58,10 @@ const AppointmentSchema = new Schema<IAppointment>(
     symptoms: { type: String, default: 'Not provided' },
     photoDataUrl: { type: String, default: '' },
     photoUrl: { type: String, default: '' },
+    photos: {
+      type: [{ _id: false, url: { type: String, required: true }, takenAt: { type: Date, required: true } }],
+      default: [],
+    },
     patientCode: { type: String, default: '', trim: true },
     history: { type: String, default: '' },
     sex: { type: String, default: '' },

@@ -1,6 +1,6 @@
 'use client';
 
-import { ChangeEvent, FormEvent, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import Image from 'next/image';
 import { ChevronDown, Loader2, X } from 'lucide-react';
 import { DEPARTMENTS } from '@/lib/departments';
@@ -13,7 +13,7 @@ export interface PatientRegistrationData {
   preferredDate: string;
   preferredTime: string;
   symptoms: string;
-  photoDataUrl: string;
+  photoDataUrls: string[];
   patientCode: string;
   history: string;
   sex: string;
@@ -29,6 +29,29 @@ export interface PatientRegistrationData {
   spo2: string;
   investigationFindings: string;
 }
+
+type PatientSuggestion = Pick<
+  PatientRegistrationData,
+  | 'patientName'
+  | 'phoneNumber'
+  | 'patientType'
+  | 'department'
+  | 'symptoms'
+  | 'patientCode'
+  | 'history'
+  | 'sex'
+  | 'age'
+  | 'knownCaseOf'
+  | 'sensitiveTo'
+  | 'pastPersonalHistory'
+  | 'remarks'
+  | 'temperature'
+  | 'bloodPressure'
+  | 'weight'
+  | 'rbs'
+  | 'spo2'
+  | 'investigationFindings'
+> & { _id: string };
 
 const photoMaxBytes = 2 * 1024 * 1024;
 const allowedPhotoTypes = ['image/jpeg', 'image/png', 'image/webp'];
@@ -46,7 +69,7 @@ function emptyPatientForm(): PatientRegistrationData {
     preferredDate: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`,
     preferredTime: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
     symptoms: '',
-    photoDataUrl: '',
+    photoDataUrls: [],
     patientCode: '',
     history: '',
     sex: '',
@@ -64,6 +87,16 @@ function emptyPatientForm(): PatientRegistrationData {
   };
 }
 
+function isPatientSuggestion(value: unknown): value is PatientSuggestion {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const patient = value as Record<string, unknown>;
+  return typeof patient._id === 'string' &&
+    typeof patient.patientName === 'string' &&
+    typeof patient.phoneNumber === 'string' &&
+    typeof patient.patientCode === 'string' &&
+    typeof patient.department === 'string';
+}
+
 export default function PatientRegistrationForm({
   title = 'Add Patient',
   onClose,
@@ -77,45 +110,127 @@ export default function PatientRegistrationForm({
   const [formError, setFormError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [isReadingPhoto, setIsReadingPhoto] = useState(false);
+  const [patientSuggestions, setPatientSuggestions] = useState<PatientSuggestion[]>([]);
+  const [selectedPatientId, setSelectedPatientId] = useState('');
+  const [isSearchingPatients, setIsSearchingPatients] = useState(false);
+  const [lookupError, setLookupError] = useState('');
 
-  function handlePhotoChange(event: ChangeEvent<HTMLInputElement>) {
-    const input = event.currentTarget;
-    const file = input.files?.[0];
-    if (!file) return;
-
-    if (!allowedPhotoTypes.includes(file.type)) {
-      setFormError('Choose a JPG, PNG, or WebP photo.');
-      input.value = '';
-      return;
-    }
-    if (file.size > photoMaxBytes) {
-      setFormError('Photo must be 2 MB or smaller.');
-      input.value = '';
+  useEffect(() => {
+    if (formData.patientType !== 'Returning Patient' || selectedPatientId ||
+      formData.patientName.trim().length < 2) {
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const photoDataUrl = reader.result;
-      if (typeof photoDataUrl === 'string') {
-        setFormData(current => ({ ...current, photoDataUrl }));
-        setFormError('');
-      } else {
-        setFormError('Could not read the selected photo. Please try another file.');
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(async () => {
+      setIsSearchingPatients(true);
+      setLookupError('');
+      try {
+        const response = await fetch(
+          `/api/patients/search?q=${encodeURIComponent(formData.patientName.trim())}`,
+          { cache: 'no-store', signal: controller.signal }
+        );
+        const result: unknown = await response.json();
+        if (!response.ok) {
+          const message = result && typeof result === 'object' && 'error' in result
+            ? result.error
+            : 'Could not search patient records.';
+          throw new Error(typeof message === 'string' ? message : 'Could not search patient records.');
+        }
+        if (!Array.isArray(result) || !result.every(isPatientSuggestion)) {
+          throw new Error('Received an invalid patient search response.');
+        }
+        setPatientSuggestions(result);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setLookupError(error instanceof Error ? error.message : 'Could not search patient records.');
+        }
+      } finally {
+        if (!controller.signal.aborted) setIsSearchingPatients(false);
       }
-      setIsReadingPhoto(false);
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      controller.abort();
     };
-    reader.onerror = () => {
-      setFormError('Could not read the selected photo. Please try another file.');
-      setIsReadingPhoto(false);
-    };
+  }, [formData.patientName, formData.patientType, selectedPatientId]);
+
+  function selectPatient(patient: PatientSuggestion) {
+    setFormData(current => ({
+      ...current,
+      patientName: patient.patientName,
+      phoneNumber: patient.phoneNumber,
+      patientType: 'Returning Patient',
+      department: patient.department || current.department,
+      symptoms: patient.symptoms ?? '',
+      photoDataUrls: [],
+      patientCode: patient.patientCode ?? '',
+      history: patient.history ?? '',
+      sex: patient.sex ?? '',
+      age: patient.age ?? '',
+      knownCaseOf: patient.knownCaseOf ?? '',
+      sensitiveTo: patient.sensitiveTo ?? '',
+      pastPersonalHistory: patient.pastPersonalHistory ?? '',
+      remarks: patient.remarks ?? '',
+      temperature: patient.temperature ?? '',
+      bloodPressure: patient.bloodPressure ?? '',
+      weight: patient.weight ?? '',
+      rbs: patient.rbs ?? '',
+      spo2: patient.spo2 ?? '',
+      investigationFindings: patient.investigationFindings ?? '',
+    }));
+    setSelectedPatientId(patient._id);
+    setPatientSuggestions([]);
+    setIsSearchingPatients(false);
+    setLookupError('');
+  }
+
+  async function handlePhotoChange(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (!files.length) return;
+    if (files.length > 3) {
+      setFormError('Choose up to 3 photos for one visit.');
+      return;
+    }
+    if (files.some(file => !allowedPhotoTypes.includes(file.type))) {
+      setFormError('Choose JPG, PNG, or WebP photos.');
+      return;
+    }
+    if (files.some(file => file.size > photoMaxBytes)) {
+      setFormError('Each photo must be 2 MB or smaller.');
+      return;
+    }
+
     setIsReadingPhoto(true);
-    reader.readAsDataURL(file);
+    try {
+      const photoDataUrls = await Promise.all(files.map(file => new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') resolve(reader.result);
+          else reject(new Error('Could not read the selected photo. Please try another file.'));
+        };
+        reader.onerror = () => reject(new Error('Could not read the selected photo. Please try another file.'));
+        reader.readAsDataURL(file);
+      })));
+      setFormData(current => ({ ...current, photoDataUrls }));
+      setFormError('');
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Could not read the selected photos.');
+    } finally {
+      setIsReadingPhoto(false);
+    }
   }
 
   async function submitForm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError('');
+    if (formData.patientType === 'Returning Patient' && !selectedPatientId) {
+      setFormError('Select the returning patient from the suggestions before saving.');
+      return;
+    }
     setIsSaving(true);
     try {
       await onCreate(formData);
@@ -169,35 +284,129 @@ export default function PatientRegistrationForm({
           )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <label className="text-sm font-medium text-slate-700 sm:col-span-2 xl:col-span-4">
-              Patient photo
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={handlePhotoChange}
-                className="mt-1 block w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-indigo-700"
-              />
-              <span className="mt-1 block text-xs font-normal text-slate-500">JPG, PNG, or WebP; maximum 2 MB.</span>
-              {formData.photoDataUrl && (
-                <Image
-                  src={formData.photoDataUrl}
-                  alt="Patient photo preview"
-                  width={80}
-                  height={80}
-                  unoptimized
-                  className="mt-3 h-20 w-20 rounded-xl object-cover ring-1 ring-slate-200"
-                />
-              )}
+              Is this a returning or new patient? *
+              <select
+                required
+                value={formData.patientType}
+                onChange={event => {
+                  const patientType = event.target.value as PatientRegistrationData['patientType'];
+                  setFormData(current => patientType === 'New Patient'
+                    ? {
+                        ...emptyPatientForm(),
+                        preferredDate: current.preferredDate,
+                        preferredTime: current.preferredTime,
+                        department: current.department,
+                      }
+                    : { ...current, patientType });
+                  setSelectedPatientId('');
+                  setPatientSuggestions([]);
+                  setIsSearchingPatients(
+                    patientType === 'Returning Patient' && formData.patientName.trim().length >= 2
+                  );
+                  setLookupError('');
+                }}
+                className={`${inputClassName} bg-white`}
+              >
+                <option>New Patient</option><option>Returning Patient</option>
+              </select>
             </label>
-            <label className="text-sm font-medium text-slate-700">
-              Patient name *
+            <div className="relative text-sm font-medium text-slate-700">
+              <label htmlFor="patient-name">Patient name *</label>
               <input
+                id="patient-name"
                 required
                 maxLength={120}
                 autoComplete="name"
                 value={formData.patientName}
-                onChange={event => setFormData({ ...formData, patientName: event.target.value })}
+                onChange={event => {
+                  setFormData(current => ({
+                    ...current,
+                    patientName: event.target.value,
+                    patientCode: selectedPatientId ? '' : current.patientCode,
+                  }));
+                  setSelectedPatientId('');
+                  setPatientSuggestions([]);
+                  setIsSearchingPatients(
+                    formData.patientType === 'Returning Patient' && event.target.value.trim().length >= 2
+                  );
+                  setLookupError('');
+                }}
                 className={inputClassName}
               />
+              {formData.patientType === 'Returning Patient' && !selectedPatientId && (
+                <div className="absolute left-0 right-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
+                  {isSearchingPatients ? (
+                    <p className="px-3 py-2 text-xs font-normal text-slate-500">Searching patient records...</p>
+                  ) : patientSuggestions.length ? (
+                    <ul role="listbox" aria-label="Matching patients" className="max-h-56 overflow-y-auto py-1">
+                      {patientSuggestions.map(patient => (
+                        <li key={patient._id}>
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected="false"
+                            onClick={() => selectPatient(patient)}
+                            className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition hover:bg-indigo-50"
+                          >
+                            <span className="truncate font-medium text-slate-800">{patient.patientName}</span>
+                            <span className="shrink-0 text-xs font-normal text-slate-500">
+                              {patient.patientCode || 'No patient code'}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : formData.patientName.trim().length >= 2 && !lookupError ? (
+                    <p className="px-3 py-2 text-xs font-normal text-slate-500">No matching patients found.</p>
+                  ) : null}
+                </div>
+              )}
+              {selectedPatientId && (
+                <p className="mt-1 text-xs font-normal text-emerald-700">Returning patient selected</p>
+              )}
+              {lookupError && <p role="alert" className="mt-1 text-xs font-normal text-rose-700">{lookupError}</p>}
+            </div>
+            <label className="text-sm font-medium text-slate-700">
+              Phone number *
+              <input
+                required
+                type="tel"
+                inputMode="numeric"
+                pattern="[0-9]{10}"
+                minLength={10}
+                maxLength={10}
+                autoComplete="tel"
+                placeholder="10-digit number"
+                value={formData.phoneNumber}
+                onChange={event => setFormData({ ...formData, phoneNumber: event.target.value.replace(/\D/g, '') })}
+                className={inputClassName}
+              />
+            </label>
+            <label className="text-sm font-medium text-slate-700 sm:col-span-2 xl:col-span-4">
+              Visit photo
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                onChange={handlePhotoChange}
+                className="mt-1 block w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-indigo-700"
+              />
+              <span className="mt-1 block text-xs font-normal text-slate-500">Add up to 3 dated progress photos for this visit. JPG, PNG, or WebP; maximum 2 MB each.</span>
+              {formData.photoDataUrls.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {formData.photoDataUrls.map((photoDataUrl, index) => (
+                    <Image
+                      key={photoDataUrl.slice(-40)}
+                      src={photoDataUrl}
+                      alt={`Patient progress photo ${index + 1} preview`}
+                      width={80}
+                      height={80}
+                      unoptimized
+                      className="h-20 w-20 rounded-xl object-cover ring-1 ring-slate-200"
+                    />
+                  ))}
+                </div>
+              )}
             </label>
             <label className="text-sm font-medium text-slate-700">
               Weight (kg)
@@ -243,22 +452,6 @@ export default function PatientRegistrationForm({
               </select>
             </label>
             <label className="text-sm font-medium text-slate-700">
-              Phone number *
-              <input
-                required
-                type="tel"
-                inputMode="numeric"
-                pattern="[0-9]{10}"
-                minLength={10}
-                maxLength={10}
-                autoComplete="tel"
-                placeholder="10-digit number"
-                value={formData.phoneNumber}
-                onChange={event => setFormData({ ...formData, phoneNumber: event.target.value.replace(/\D/g, '') })}
-                className={inputClassName}
-              />
-            </label>
-            <label className="text-sm font-medium text-slate-700">
               Department name *
               <select
                 required
@@ -290,20 +483,6 @@ export default function PatientRegistrationForm({
                 onChange={event => setFormData({ ...formData, preferredTime: event.target.value })}
                 className={inputClassName}
               />
-            </label>
-            <label className="text-sm font-medium text-slate-700">
-              Patient type *
-              <select
-                required
-                value={formData.patientType}
-                onChange={event => setFormData({
-                  ...formData,
-                  patientType: event.target.value as PatientRegistrationData['patientType'],
-                })}
-                className={`${inputClassName} bg-white`}
-              >
-                <option>New Patient</option><option>Returning Patient</option>
-              </select>
             </label>
             <label className="text-sm font-medium text-slate-700 sm:col-span-2 xl:col-span-4">
               Complaint &amp; on examination

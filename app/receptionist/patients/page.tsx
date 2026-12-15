@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowRight, Loader2, Plus, Search, Users } from 'lucide-react';
+import PatientPhotoViewer from '@/components/PatientPhotoViewer';
 
 interface PatientRecord {
   _id: string;
@@ -131,12 +132,16 @@ export default function ReceptionistPatientsPage() {
         <div className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/70">
           <div className="divide-y divide-slate-100">
             {filteredPatients.map(patient => (
-              <Link
+              <div
                 key={patient._id}
-                href={`/receptionist/patients/${encodeURIComponent(patient._id)}`}
                 className="flex items-center gap-3 px-4 py-4 transition hover:bg-slate-50 sm:px-5"
               >
-                <span className="flex shrink-0 flex-col items-center gap-1">
+                <div className="flex shrink-0 flex-col items-center gap-1">
+                  <PatientPhotoViewer
+                    patientId={patient._id}
+                    patientName={patient.patientName}
+                    className="rounded-xl"
+                  >
                   {patient.photoUrl ? (
                     <Image
                       src={patient.photoUrl}
@@ -151,24 +156,30 @@ export default function ReceptionistPatientsPage() {
                       {initials(patient.patientName)}
                     </span>
                   )}
+                  </PatientPhotoViewer>
                   <span className="whitespace-nowrap text-[10px] leading-3 text-slate-500">
                     {patient.phoneNumber}
                   </span>
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold text-slate-900">{patient.patientName}</span>
-                  <span className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-slate-500">
-                    <span>{patient.patientCode || 'No patient code'}</span>
-                    <span className="text-slate-300">·</span>
-                    <span>{patient.department}</span>
+                </div>
+                <Link
+                  href={`/receptionist/patients/${encodeURIComponent(patient._id)}`}
+                  className="flex min-w-0 flex-1 items-center gap-3"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold text-slate-900">{patient.patientName}</span>
+                    <span className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-slate-500">
+                      <span>{patient.patientCode || 'No patient code'}</span>
+                      <span className="text-slate-300">·</span>
+                      <span>{patient.department}</span>
+                    </span>
                   </span>
-                </span>
-                <span className="hidden text-right text-xs text-slate-500 sm:block">
-                  <span className="block font-medium text-slate-700">{patient.preferredDate}</span>
-                  {patient.status}
-                </span>
-                <ArrowRight className="h-4 w-4 shrink-0 text-slate-300" />
-              </Link>
+                  <span className="hidden text-right text-xs text-slate-500 sm:block">
+                    <span className="block font-medium text-slate-700">{patient.preferredDate}</span>
+                    {patient.status}
+                  </span>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-slate-300" />
+                </Link>
+              </div>
             ))}
           </div>
         </div>

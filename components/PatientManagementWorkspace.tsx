@@ -5,6 +5,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import PatientRegistrationForm, { type PatientRegistrationData } from '@/components/PatientRegistrationForm';
 import PatientQueue from '@/components/PatientQueue';
+import PatientPhotoViewer from '@/components/PatientPhotoViewer';
 import MedicineInventorySearch from '@/components/MedicineInventorySearch';
 import MedicineSourceSelect from '@/components/MedicineSourceSelect';
 import { calculateQuantityToDispense } from '@/lib/medicine-prescription';
@@ -294,12 +295,12 @@ function PatientAppointmentRows({
         <tr key={p.id} className="transition hover:bg-slate-50/60">
           <td className="px-4 py-3">
             <div className="flex items-center gap-2.5">
-              <div className="flex flex-shrink-0 items-center">
-                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-50 text-xs font-semibold text-indigo-600 ring-1 ring-indigo-600/10">
+              <PatientPhotoViewer patientId={p.id} patientName={p.name} className="rounded-full">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-50 text-xs font-semibold text-indigo-600 ring-1 ring-indigo-600/10">
                   {p.photoUrl ? (
                     <Image
                       src={p.photoUrl}
-                      alt={`${p.name} photo`}
+                      alt=""
                       width={32}
                       height={32}
                       unoptimized
@@ -308,8 +309,8 @@ function PatientAppointmentRows({
                   ) : (
                     p.name.split(' ').map(n => n[0]).join('').slice(0, 2)
                   )}
-                </div>
-              </div>
+                </span>
+              </PatientPhotoViewer>
               <span className="min-w-0">
                 <span className="block truncate font-medium text-slate-900">{p.name}</span>
                 {p.visitCount > 1 && (
@@ -404,6 +405,7 @@ export default function PatientManagementPage({
   const [statusFilter, setStatusFilter] = useState<'all' | 'attended' | 'pending'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [patientNumberQuery, setPatientNumberQuery] = useState('');
+  const [selectedAppointmentDate, setSelectedAppointmentDate] = useState(() => getLocalDate());
   const [appointmentDateFilter, setAppointmentDateFilter] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(() => {
@@ -926,9 +928,10 @@ export default function PatientManagementPage({
     return matchesStatus && matchesCategory && matchesSearch && matchesPatientNumber && matchesDate;
   });
 
-  const todaysPatients = patients.filter(p =>
-    p.date === getLocalDate() && (activeCategory === 'All' || p.category === activeCategory)
-  );
+  const selectedDayPatients = patients
+    .filter(p => p.date === selectedAppointmentDate && (activeCategory === 'All' || p.category === activeCategory))
+    .sort((first, second) => first.time.localeCompare(second.time));
+  const isSelectedDayToday = selectedAppointmentDate === getLocalDate();
 
   const calendarYear = calendarMonth.getFullYear();
   const calendarMonthIndex = calendarMonth.getMonth();
@@ -1342,10 +1345,10 @@ export default function PatientManagementPage({
                   <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <h3 id="all-medicine-history-title" className="text-sm font-semibold text-slate-900">
-                        All medicine history
+                        Recent medicine history
                       </h3>
                       <p className="mt-0.5 text-xs text-slate-500">
-                        Prescriptions for {medicinePatient.name}, grouped by visit.
+                        Latest prescriptions for {medicinePatient.name} from current and previous visits.
                       </p>
                     </div>
                     <button
@@ -1515,16 +1518,30 @@ export default function PatientManagementPage({
       <section className="mb-8">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">Today&apos;s Appointments</h2>
+            <h2 className="text-lg font-semibold text-slate-900">
+              {isSelectedDayToday ? "Today's Appointments" : 'Appointments'}
+            </h2>
             <p className="mt-1 text-sm text-slate-500">
-              {todaysPatients.length} appointment{todaysPatients.length === 1 ? '' : 's'} scheduled for today
+              {selectedDayPatients.length} appointment{selectedDayPatients.length === 1 ? '' : 's'} scheduled for{' '}
+              {isSelectedDayToday ? 'today' : selectedAppointmentDate}
             </p>
           </div>
+          <label className="relative flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 shadow-sm focus-within:border-indigo-400 focus-within:ring-4 focus-within:ring-indigo-500/10">
+            <CalendarDays className="h-4 w-4 shrink-0 text-indigo-600" aria-hidden="true" />
+            <span className="sr-only">Choose appointment date</span>
+            <input
+              type="date"
+              aria-label="Choose appointment date"
+              value={selectedAppointmentDate}
+              onChange={event => setSelectedAppointmentDate(event.target.value)}
+              className="w-[130px] border-0 bg-transparent p-0 text-xs text-slate-700 outline-none"
+            />
+          </label>
         </div>
         <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200/70 shadow-sm">
           {isLoading ? (
             <div className="flex items-center justify-center gap-2 py-16 text-slate-500">
-              <Loader2 className="h-5 w-5 animate-spin" /> Loading today&apos;s appointments...
+              <Loader2 className="h-5 w-5 animate-spin" /> Loading appointments...
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -1540,7 +1557,7 @@ export default function PatientManagementPage({
                   </tr>
                 </thead>
                 <PatientAppointmentRows
-                  patients={todaysPatients}
+                  patients={selectedDayPatients}
                   updatingPatientId={updatingPatientId}
                   deletingPatientId={deletingPatientId}
                   onUpdateProcessingStatus={updateProcessingStatus}
@@ -1552,8 +1569,10 @@ export default function PatientManagementPage({
                   }}
                 />
               </table>
-              {todaysPatients.length === 0 && (
-                <div className="py-12 text-center text-slate-500">No appointments scheduled for today.</div>
+              {selectedDayPatients.length === 0 && (
+                <div className="py-12 text-center text-slate-500">
+                  No appointments scheduled for {isSelectedDayToday ? 'today' : selectedAppointmentDate}.
+                </div>
               )}
             </div>
           )}
