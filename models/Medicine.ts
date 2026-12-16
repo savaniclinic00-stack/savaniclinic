@@ -9,6 +9,7 @@ export interface IMedicine extends Document {
   inventoryUnit?: string;
   unitPrice?: number;
   lineTotal?: number;
+  discountPercent: number;
   dosage: number;
   frequency: number;
   duration: number;
@@ -36,6 +37,7 @@ const MedicineSchema = new Schema<IMedicine>(
     inventoryUnit: { type: String, default: '' },
     unitPrice: { type: Number, min: 0, default: 0 },
     lineTotal: { type: Number, min: 0, default: 0 },
+    discountPercent: { type: Number, min: 0, max: 100, default: 0 },
     dosage: { type: Number, required: true, min: 0 },
     frequency: { type: Number, required: true, min: 0 },
     duration: { type: Number, required: true, min: 0 },

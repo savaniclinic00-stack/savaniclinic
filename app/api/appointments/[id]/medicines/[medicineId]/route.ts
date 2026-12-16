@@ -56,6 +56,17 @@ export async function PATCH(req: NextRequest, { params }: RouteContext) {
         { status: 400 }
       );
     }
+    const discountPercent = data.discountPercent === undefined
+      ? existing.discountPercent ?? 0
+      : data.discountPercent;
+    if (typeof discountPercent !== 'number' || !Number.isFinite(discountPercent) ||
+      discountPercent < 0 || discountPercent > 100 ||
+      Math.abs(discountPercent * 100 - Math.round(discountPercent * 100)) > 1e-8) {
+      return NextResponse.json(
+        { error: 'Medicine discount must be a percentage from 0 to 100 with up to two decimal places.' },
+        { status: 400 }
+      );
+    }
 
     const oldSource = existing.source ?? 'other';
     const oldInventoryItemId = existing.inventoryItemId?.toString() ?? '';
@@ -120,7 +131,7 @@ export async function PATCH(req: NextRequest, { params }: RouteContext) {
       unitPrice = sameInventoryItem && typeof existing.unitPrice === 'number'
         ? existing.unitPrice
         : inventoryItem.sellingPrice;
-      lineTotal = Number((unitPrice * requestedQuantity).toFixed(2));
+      lineTotal = Number((unitPrice * requestedQuantity * (1 - discountPercent / 100)).toFixed(2));
       medicineName = inventoryItem.name;
     } else if (!medicineName || medicineName.length > 120) {
       return NextResponse.json({ error: 'Medicine name is required.' }, { status: 400 });
@@ -138,6 +149,7 @@ export async function PATCH(req: NextRequest, { params }: RouteContext) {
           inventoryUnit,
           unitPrice,
           lineTotal,
+          discountPercent,
           dosage: data.dosage,
           frequency: data.frequency,
           duration: data.duration,

@@ -7,6 +7,10 @@ export interface IBill extends Document {
   issuedAt: Date;
   amount: number;
   consultationFee: number;
+  consultationDiscountPercent: number;
+  consultationDiscountAmount: number;
+  paidAmount: number;
+  dueAmount: number;
   issuedBy: string;
   patient: BillPatient;
   medicines: BillMedicine[];
@@ -49,6 +53,7 @@ const BillMedicineSchema = new Schema<BillMedicine>(
     inventoryUnit: { type: String, default: '' },
     unitPrice: { type: Number, min: 0, default: 0 },
     lineTotal: { type: Number, min: 0, default: 0 },
+    discountPercent: { type: Number, min: 0, max: 100, default: 0 },
     dosage: { type: String, default: '' },
     frequency: { type: String, default: '' },
     duration: { type: String, default: '' },
@@ -70,6 +75,10 @@ const BillSchema = new Schema<IBill>(
     issuedAt: { type: Date, required: true },
     amount: { type: Number, required: true, min: 0 },
     consultationFee: { type: Number, required: true, min: 0, default: 0 },
+    consultationDiscountPercent: { type: Number, min: 0, max: 100, default: 0 },
+    consultationDiscountAmount: { type: Number, min: 0, default: 0 },
+    paidAmount: { type: Number, min: 0, default: 0 },
+    dueAmount: { type: Number, min: 0, default: 0 },
     issuedBy: { type: String, required: true },
     patient: { type: BillPatientSchema, required: true },
     medicines: { type: [BillMedicineSchema], default: [] },

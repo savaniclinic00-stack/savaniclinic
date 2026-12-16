@@ -27,27 +27,50 @@ export async function POST(req: NextRequest) {
     await connectDB();
 
     const body: unknown = await req.json();
-    if (!body || typeof body !== 'object' || Array.isArray(body) ||
-      !('appointmentId' in body) || typeof body.appointmentId !== 'string' ||
-      !Types.ObjectId.isValid(body.appointmentId) ||
-      !('amount' in body) || typeof body.amount !== 'number' ||
-      !Number.isFinite(body.amount) || body.amount < 0 ||
-      Math.abs(body.amount * 100 - Math.round(body.amount * 100)) > 1e-8) {
+    const data = body && typeof body === 'object' && !Array.isArray(body)
+      ? body as Record<string, unknown>
+      : null;
+    if (!data || typeof data.appointmentId !== 'string' ||
+      !Types.ObjectId.isValid(data.appointmentId) ||
+      typeof data.amount !== 'number' ||
+      !Number.isFinite(data.amount) || data.amount < 0 ||
+      Math.abs(data.amount * 100 - Math.round(data.amount * 100)) > 1e-8) {
       return NextResponse.json(
         { error: 'A valid appointment ID and fee with up to two decimal places are required' },
         { status: 400 }
       );
     }
+    const consultationDiscountPercent = data.consultationDiscountPercent === undefined
+      ? 0
+      : data.consultationDiscountPercent;
+    const paidAmount = data.paidAmount === undefined ? 0 : data.paidAmount;
+    if (typeof consultationDiscountPercent !== 'number' ||
+      !Number.isFinite(consultationDiscountPercent) ||
+      consultationDiscountPercent < 0 || consultationDiscountPercent > 100 ||
+      Math.abs(consultationDiscountPercent * 100 -
+        Math.round(consultationDiscountPercent * 100)) > 1e-8) {
+      return NextResponse.json(
+        { error: 'Consultation fee discount must be a percentage from 0 to 100 with up to two decimal places.' },
+        { status: 400 }
+      );
+    }
+    if (typeof paidAmount !== 'number' || !Number.isFinite(paidAmount) || paidAmount < 0 ||
+      Math.abs(paidAmount * 100 - Math.round(paidAmount * 100)) > 1e-8) {
+      return NextResponse.json(
+        { error: 'Amount paid must be a non-negative amount with up to two decimal places.' },
+        { status: 400 }
+      );
+    }
 
-    const appointmentId = new Types.ObjectId(body.appointmentId);
+    const appointmentId = new Types.ObjectId(data.appointmentId);
     const existingBill = await Bill.findOne({ appointmentId }).lean();
     if (existingBill) return NextResponse.json(existingBill);
 
-    const appointment = await Appointment.findOneAndUpdate(
-      { _id: appointmentId, status: 'Completed', appointmentDeletedAt: null },
-      { $set: { price: body.amount } },
-      { returnDocument: 'after', runValidators: true }
-    ).lean();
+    const appointment = await Appointment.findOne({
+      _id: appointmentId,
+      status: 'Completed',
+      appointmentDeletedAt: null,
+    }).lean();
     if (!appointment) {
       const exists = await Appointment.exists({ _id: appointmentId });
       if (!exists) {
@@ -64,8 +87,30 @@ export async function POST(req: NextRequest) {
       .lean();
     const medicineSubtotal = medicines.reduce((total, medicine) =>
       total + (medicine.source === 'inventory' ? medicine.lineTotal ?? 0 : 0), 0);
-    const consultationFee = appointment.price ?? body.amount;
-    const totalAmount = Number((consultationFee + medicineSubtotal).toFixed(2));
+    const consultationFee = data.amount;
+    const subtotal = Number((consultationFee + medicineSubtotal).toFixed(2));
+    const consultationDiscountAmount = Number(
+      (consultationFee * consultationDiscountPercent / 100).toFixed(2)
+    );
+    const totalAmount = Number((subtotal - consultationDiscountAmount).toFixed(2));
+    if (paidAmount > totalAmount) {
+      return NextResponse.json(
+        { error: 'Amount paid cannot exceed the discounted bill total.' },
+        { status: 400 }
+      );
+    }
+    const dueAmount = Number((totalAmount - paidAmount).toFixed(2));
+    const updatedAppointment = await Appointment.findOneAndUpdate(
+      { _id: appointmentId, status: 'Completed', appointmentDeletedAt: null },
+      { $set: { price: data.amount } },
+      { returnDocument: 'after', runValidators: true }
+    ).lean();
+    if (!updatedAppointment) {
+      return NextResponse.json(
+        { error: 'This appointment is no longer available for billing.' },
+        { status: 409 }
+      );
+    }
     const billId = new Types.ObjectId();
     const issuedAt = new Date();
     const datePart = issuedAt.toISOString().slice(0, 10).replace(/-/g, '');
@@ -77,6 +122,10 @@ export async function POST(req: NextRequest) {
       issuedAt,
       amount: totalAmount,
       consultationFee,
+      consultationDiscountPercent,
+      consultationDiscountAmount,
+      paidAmount,
+      dueAmount,
       issuedBy: auth.user.username,
       patient: {
         patientName: appointment.patientName,
@@ -110,6 +159,7 @@ export async function POST(req: NextRequest) {
         inventoryUnit: medicine.inventoryUnit ?? '',
         unitPrice: medicine.unitPrice ?? 0,
         lineTotal: medicine.lineTotal ?? 0,
+        discountPercent: medicine.discountPercent ?? 0,
         dosage: medicine.dosage,
         frequency: medicine.frequency,
         duration: medicine.duration,

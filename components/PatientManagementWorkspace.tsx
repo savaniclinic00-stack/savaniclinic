@@ -106,6 +106,7 @@ interface Medicine {
   inventoryUnit: string;
   unitPrice: number;
   lineTotal: number;
+  discountPercent: number;
   createdAt: string;
 }
 
@@ -129,6 +130,7 @@ interface MedicineFormData {
   source: 'inventory' | 'other';
   inventoryItemId: string;
   quantityToDispense: string;
+  discountPercent: string;
   dosage: string;
   frequency: string;
   duration: string;
@@ -143,6 +145,7 @@ function emptyMedicineForm(): MedicineFormData {
     source: 'inventory',
     inventoryItemId: '',
     quantityToDispense: '',
+    discountPercent: '0',
     dosage: '',
     frequency: '',
     duration: '',
@@ -162,7 +165,8 @@ function isMedicine(value: unknown): value is Medicine {
     (typeof medicine.quantityToDispense === 'number' || medicine.quantityToDispense === null) &&
     typeof medicine.inventoryUnit === 'string' &&
     typeof medicine.unitPrice === 'number' &&
-    typeof medicine.lineTotal === 'number';
+    typeof medicine.lineTotal === 'number' &&
+    typeof medicine.discountPercent === 'number';
 }
 
 function isPreviousMedicine(value: unknown): value is PreviousMedicine {
@@ -799,6 +803,7 @@ export default function PatientManagementPage({
       source: medicine.source,
       inventoryItemId: medicine.inventoryItemId ?? '',
       quantityToDispense: medicine.quantityToDispense?.toString() ?? '',
+      discountPercent: String(medicine.discountPercent ?? 0),
       dosage: Number.isFinite(Number(medicine.dosage)) ? String(medicine.dosage) : '',
       frequency: Number.isFinite(Number(medicine.frequency)) ? String(medicine.frequency) : '',
       duration: Number.isFinite(Number(medicine.duration)) ? String(medicine.duration) : '',
@@ -869,6 +874,7 @@ export default function PatientManagementPage({
             quantityToDispense: medicineForm.source === 'inventory'
               ? quantityCustomized ? quantity : undefined
               : null,
+            discountPercent: Number(medicineForm.discountPercent),
             dosage: Number(medicineForm.dosage),
             frequency: Number(medicineForm.frequency),
             duration: Number(medicineForm.duration),
@@ -1100,28 +1106,42 @@ export default function PatientManagementPage({
                           }}
                         />
                         {medicineForm.inventoryItemId && (
-                          <label className="text-sm font-medium text-slate-700">
-                            Quantity to dispense *
-                            <input
-                              required
-                              type="number"
-                              min={1}
-                              step={1}
-                              value={medicineForm.quantityToDispense}
-                              onChange={event => {
-                                setMedicineForm({ ...medicineForm, quantityToDispense: event.target.value });
-                                setQuantityCustomized(true);
-                              }}
-                              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-800 shadow-sm outline-none transition placeholder:text-slate-400 hover:border-indigo-200 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
-                            />
-                            <span className="mt-1 block text-xs font-normal text-slate-500">
-                              Suggested: {calculateQuantityToDispense(
-                                Number(medicineForm.dosage),
-                                Number(medicineForm.frequency),
-                                Number(medicineForm.duration)
-                              ) ?? 'Enter dosage, frequency, and duration'} (dosage × frequency × duration, rounded up)
-                            </span>
-                          </label>
+                          <>
+                            <label className="text-sm font-medium text-slate-700">
+                              Quantity to dispense *
+                              <input
+                                required
+                                type="number"
+                                min={1}
+                                step={1}
+                                value={medicineForm.quantityToDispense}
+                                onChange={event => {
+                                  setMedicineForm({ ...medicineForm, quantityToDispense: event.target.value });
+                                  setQuantityCustomized(true);
+                                }}
+                                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-800 shadow-sm outline-none transition placeholder:text-slate-400 hover:border-indigo-200 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
+                              />
+                              <span className="mt-1 block text-xs font-normal text-slate-500">
+                                Suggested: {calculateQuantityToDispense(
+                                  Number(medicineForm.dosage),
+                                  Number(medicineForm.frequency),
+                                  Number(medicineForm.duration)
+                                ) ?? 'Enter dosage, frequency, and duration'} (dosage × frequency × duration, rounded up)
+                              </span>
+                            </label>
+                            <label className="text-sm font-medium text-slate-700">
+                              Medicine discount (%)
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                step="0.01"
+                                value={medicineForm.discountPercent}
+                                onChange={event => setMedicineForm({ ...medicineForm, discountPercent: event.target.value })}
+                                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-800 shadow-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
+                              />
+                            </label>
+                          </>
                         )}
                       </>
                     ) : (
@@ -1262,7 +1282,7 @@ export default function PatientManagementPage({
                                   <h5 className="font-semibold text-slate-900">{medicine.medicineName}</h5>
                                   <p className="mt-0.5 text-xs font-medium text-indigo-700">
                                     {medicine.source === 'inventory'
-                                      ? `Our inventory · ${medicine.quantityToDispense ?? 0} ${medicine.inventoryUnit} · ₹${medicine.lineTotal.toFixed(2)}`
+                                      ? `Our inventory · ${medicine.quantityToDispense ?? 0} ${medicine.inventoryUnit} · ₹${medicine.lineTotal.toFixed(2)}${medicine.discountPercent > 0 ? ` · ${medicine.discountPercent}% discount` : ''}`
                                       : 'Other · not billed'}
                                   </p>
                                   <p className="mt-1 text-sm text-slate-600">

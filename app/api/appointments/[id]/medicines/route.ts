@@ -47,6 +47,7 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
       inventoryUnit: medicine.inventoryUnit ?? '',
       unitPrice: medicine.unitPrice ?? 0,
       lineTotal: medicine.lineTotal ?? 0,
+      discountPercent: medicine.discountPercent ?? 0,
     }));
 
     if (new URL(req.url).searchParams.get('includePrevious') !== 'true') {
@@ -83,6 +84,7 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
           inventoryUnit: medicine.inventoryUnit ?? '',
           unitPrice: medicine.unitPrice ?? 0,
           lineTotal: medicine.lineTotal ?? 0,
+          discountPercent: medicine.discountPercent ?? 0,
           visitDate: visit?.preferredDate || visit?.createdAt.toISOString() || '',
           department: visit?.department ?? '',
         };
@@ -132,6 +134,15 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
         { status: 400 }
       );
     }
+    const discountPercent = data.discountPercent === undefined ? 0 : data.discountPercent;
+    if (typeof discountPercent !== 'number' || !Number.isFinite(discountPercent) ||
+      discountPercent < 0 || discountPercent > 100 ||
+      Math.abs(discountPercent * 100 - Math.round(discountPercent * 100)) > 1e-8) {
+      return NextResponse.json(
+        { error: 'Medicine discount must be a percentage from 0 to 100 with up to two decimal places.' },
+        { status: 400 }
+      );
+    }
 
     let inventoryItem: IInventoryItem | null = null;
     let inventoryItemId: Types.ObjectId | null = null;
@@ -166,7 +177,7 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
       quantityToDispense = requestedQuantity;
       inventoryUnit = inventoryItem.unit;
       unitPrice = inventoryItem.sellingPrice;
-      lineTotal = Number((unitPrice * quantityToDispense).toFixed(2));
+      lineTotal = Number((unitPrice * quantityToDispense * (1 - discountPercent / 100)).toFixed(2));
       medicineName = inventoryItem.name;
     } else if (!medicineName || medicineName.length > 120) {
       return NextResponse.json({ error: 'Medicine name is required.' }, { status: 400 });
@@ -183,6 +194,7 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
         inventoryUnit,
         unitPrice,
         lineTotal,
+        discountPercent,
         dosage: data.dosage,
         frequency: data.frequency,
         duration: data.duration,

@@ -10,12 +10,15 @@ import {
   HeartPulse,
   Phone,
   UserRound,
+  BadgeIndianRupee,
 } from 'lucide-react';
 import { connectDB } from '@/lib/mongodb';
 import Appointment from '@/models/Appointments';
+import Bill from '@/models/Bill';
 import { getAuthenticatedUser } from '@/lib/auth';
 import EditPatientButton from './edit-patient-button';
 import PatientMedicines from './patient-medicines';
+import PastVisitHistory from './past-visit-history';
 import PatientPhotoViewer from '@/components/PatientPhotoViewer';
 
 function Detail({ label, value }: { label: string; value: string | number | null | undefined }) {
@@ -84,6 +87,16 @@ export default async function PatientDetailPage({
     pastPersonalHistory: profileValue('pastPersonalHistory'),
   };
   const previousVisits = patientVisits.filter(visit => visit._id.toString() !== id);
+  const outstandingBills = await Bill.find({
+    ...(patientProfile.patientCode
+      ? { 'patient.patientCode': patientProfile.patientCode }
+      : { 'patient.phoneNumber': patient.phoneNumber }),
+    dueAmount: { $gt: 0 },
+  })
+    .select('invoiceNumber amount dueAmount issuedAt')
+    .sort({ issuedAt: -1 })
+    .lean();
+  const totalDue = Number(outstandingBills.reduce((sum, bill) => sum + bill.dueAmount, 0).toFixed(2));
   const waitingForReception = patient.queueStatus === 'reception' || patient.queueStatus === 'waiting';
 
   const statusClass = patient.status === 'Completed'
@@ -125,9 +138,29 @@ export default async function PatientDetailPage({
             <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-indigo-600">
               Patient profile
             </p>
-            <h1 className="truncate text-xl font-semibold tracking-tight text-slate-900">
-              {patient.patientName}
-            </h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="truncate text-xl font-semibold tracking-tight text-slate-900">
+                {patient.patientName}
+              </h1>
+              <PastVisitHistory
+                visits={previousVisits.map(visit => ({
+                  id: visit._id.toString(),
+                  date: visit.preferredDate || visit.createdAt.toISOString().slice(0, 10),
+                  time: visit.preferredTime ?? '',
+                  department: visit.department ?? '',
+                  patientType: visit.patientType ?? '',
+                  symptoms: visit.symptoms ?? '',
+                  remarks: visit.remarks ?? '',
+                  temperature: visit.temperature ?? '',
+                  bloodPressure: visit.bloodPressure ?? '',
+                  weight: visit.weight ?? '',
+                  rbs: visit.rbs ?? '',
+                  spo2: visit.spo2 ?? '',
+                  investigationFindings: visit.investigationFindings ?? '',
+                  appointmentRemoved: Boolean(visit.appointmentDeletedAt),
+                }))}
+              />
+            </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
               <span>{patientProfile.patientCode || 'No patient code'}</span>
               <span className="hidden h-1 w-1 rounded-full bg-slate-300 sm:block" />
@@ -260,50 +293,26 @@ export default async function PatientDetailPage({
           </section>
         </div>
 
-        <section className="border-t border-slate-100 bg-slate-50/60 p-3">
-          <SectionHeading
-            icon={CalendarDays}
-            title="Previous visits"
-            description="Visit-specific details are preserved for this patient"
-          />
-          {previousVisits.length ? (
+        {outstandingBills.length > 0 && (
+          <section className="border-t border-amber-100 bg-amber-50/60 p-3">
+            <SectionHeading
+              icon={BadgeIndianRupee}
+              title={`Outstanding due · ₹${totalDue.toFixed(2)}`}
+              description="Unpaid balances from this patient's earlier bills"
+            />
             <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-              {previousVisits.map(visit => (
-                <article key={visit._id.toString()} className="rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200/70">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="text-xs font-semibold text-slate-900">
-                        {visit.preferredDate || visit.createdAt.toISOString().slice(0, 10)} · {visit.department}
-                      </h3>
-                      <p className="mt-0.5 text-[11px] text-slate-500">
-                        {visit.preferredTime || 'Time not recorded'} · {visit.patientType}
-                      </p>
-                    </div>
-                    {visit.appointmentDeletedAt && (
-                      <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
-                        Appointment removed
-                      </span>
-                    )}
-                  </div>
-                  <dl className="mt-2 grid gap-1.5 sm:grid-cols-2">
-                    <Detail label="Symptoms / complaint" value={visit.symptoms} />
-                    <Detail label="Remarks" value={visit.remarks} />
-                    <Detail label="Temperature (°C)" value={visit.temperature} />
-                    <Detail label="Blood pressure (mmHg)" value={visit.bloodPressure} />
-                    <Detail label="Weight (kg)" value={visit.weight} />
-                    <Detail label="RBS (mg/dL)" value={visit.rbs} />
-                    <Detail label="SpO2 (%)" value={visit.spo2} />
-                    <Detail label="Investigation findings" value={visit.investigationFindings} />
-                  </dl>
-                </article>
+              {outstandingBills.map(bill => (
+                <div key={bill._id.toString()} className="rounded-xl bg-white p-3 shadow-sm ring-1 ring-amber-200/70">
+                  <p className="text-xs font-semibold text-slate-900">{bill.invoiceNumber}</p>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Bill total ₹{bill.amount.toFixed(2)} · issued {bill.issuedAt.toISOString().slice(0, 10)}
+                  </p>
+                  <p className="mt-1 text-sm font-bold text-amber-700">Due ₹{bill.dueAmount.toFixed(2)}</p>
+                </div>
               ))}
             </div>
-          ) : (
-            <p className="rounded-xl bg-white px-3 py-4 text-center text-xs text-slate-500 ring-1 ring-slate-200/70">
-              No previous visits recorded.
-            </p>
-          )}
-        </section>
+          </section>
+        )}
       </section>
     </main>
   );

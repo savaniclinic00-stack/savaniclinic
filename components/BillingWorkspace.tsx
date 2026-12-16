@@ -155,6 +155,8 @@ export default function BillingWorkspace() {
   const [selectedBill, setSelectedBill] = useState<BillRecord | null>(null);
   const [billToDelete, setBillToDelete] = useState<BillRecord | null>(null);
   const [fee, setFee] = useState('');
+  const [consultationDiscountPercent, setConsultationDiscountPercent] = useState('0');
+  const [paidAmount, setPaidAmount] = useState('0');
   const [medicineSubtotal, setMedicineSubtotal] = useState(0);
   const [isLoadingMedicineSubtotal, setIsLoadingMedicineSubtotal] = useState(false);
   const [medicineSubtotalError, setMedicineSubtotalError] = useState('');
@@ -164,6 +166,8 @@ export default function BillingWorkspace() {
   const [isIssuing, setIsIssuing] = useState(false);
   const [isConfirmingIssue, setIsConfirmingIssue] = useState(false);
   const [deletingBillId, setDeletingBillId] = useState<string | null>(null);
+  const [paymentAmounts, setPaymentAmounts] = useState<Record<string, string>>({});
+  const [recordingPaymentId, setRecordingPaymentId] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
   const [error, setError] = useState('');
 
@@ -231,6 +235,8 @@ export default function BillingWorkspace() {
     setSelectedAppointment(appointment);
     setSelectedBill(null);
     setFee(appointment.price.toFixed(2));
+    setConsultationDiscountPercent('0');
+    setPaidAmount('0');
     setError('');
     setMedicineSubtotal(0);
     setMedicineSubtotalError('');
@@ -274,6 +280,21 @@ export default function BillingWorkspace() {
       setError('Enter a valid fee with no more than two decimal places.');
       return false;
     }
+    const feeDiscountPercent = Number(consultationDiscountPercent);
+    if (!Number.isFinite(feeDiscountPercent) || feeDiscountPercent < 0 || feeDiscountPercent > 100 ||
+      !/^\d+(?:\.\d{1,2})?$/.test(consultationDiscountPercent.trim())) {
+      setError('Enter a consultation fee discount from 0 to 100 with up to two decimal places.');
+      return false;
+    }
+    const subtotal = Number((amount + medicineSubtotal).toFixed(2));
+    const consultationFeeDiscountAmount = Number((amount * feeDiscountPercent / 100).toFixed(2));
+    const total = Number((subtotal - consultationFeeDiscountAmount).toFixed(2));
+    const paid = Number(paidAmount);
+    if (!Number.isFinite(paid) || paid < 0 || paid > total ||
+      !/^\d+(?:\.\d{1,2})?$/.test(paidAmount.trim())) {
+      setError('Enter an amount paid between zero and the discounted total, with up to two decimal places.');
+      return false;
+    }
 
     setIsIssuing(true);
     setError('');
@@ -281,7 +302,12 @@ export default function BillingWorkspace() {
       const response = await fetch('/api/bills', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ appointmentId: selectedAppointment._id, amount }),
+        body: JSON.stringify({
+          appointmentId: selectedAppointment._id,
+          amount,
+          consultationDiscountPercent: feeDiscountPercent,
+          paidAmount: paid,
+        }),
       });
       const result: unknown = await response.json();
       if (!response.ok) throw new Error(errorMessage(result, 'Could not issue this bill.'));
@@ -322,6 +348,34 @@ export default function BillingWorkspace() {
       setError(deleteError instanceof Error ? deleteError.message : 'Could not delete this bill.');
     } finally {
       setDeletingBillId(null);
+    }
+  }
+
+  async function recordPayment(bill: BillRecord) {
+    const paymentAmount = Number(paymentAmounts[bill._id]);
+    if (!Number.isFinite(paymentAmount) || paymentAmount <= 0 ||
+      !/^\d+(?:\.\d{1,2})?$/.test(paymentAmounts[bill._id]?.trim() ?? '')) {
+      setError('Enter a payment greater than zero with up to two decimal places.');
+      return;
+    }
+    setRecordingPaymentId(bill._id);
+    setError('');
+    try {
+      const response = await fetch(`/api/bills/${encodeURIComponent(bill._id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paymentAmount }),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) throw new Error(errorMessage(result, 'Could not record this payment.'));
+      if (!isBill(result)) throw new Error('Received an invalid bill response.');
+      setBills(current => current.map(existing => existing._id === result._id ? result : existing));
+      if (selectedBill?._id === result._id) setSelectedBill(result);
+      setPaymentAmounts(current => ({ ...current, [bill._id]: '' }));
+    } catch (paymentError) {
+      setError(paymentError instanceof Error ? paymentError.message : 'Could not record this payment.');
+    } finally {
+      setRecordingPaymentId(null);
     }
   }
 
@@ -486,6 +540,7 @@ export default function BillingWorkspace() {
           const medicineDescription = [
             billValue(medicine.medicineName),
             source,
+            medicine.discountPercent ? `${medicine.discountPercent}% medicine discount` : '',
             medicine.instructions ? `Instructions: ${medicine.instructions}` : '',
           ].filter(Boolean).join('\n');
           const values = [
@@ -535,8 +590,11 @@ export default function BillingWorkspace() {
       }
 
       const consultationFee = bill.consultationFee ?? bill.amount;
-      const medicineSubtotal = Math.max(0, bill.amount - consultationFee);
-      ensureSpace(48);
+      const medicineSubtotal = bill.medicines.reduce((total, medicine) =>
+        total + (medicine.source === 'inventory' ? medicine.lineTotal ?? 0 : 0), 0);
+      const subtotal = Number((consultationFee + medicineSubtotal).toFixed(2));
+      const consultationDiscountAmount = bill.consultationDiscountAmount ?? 0;
+      ensureSpace(70);
       drawSectionHeading('Bill summary');
       pdf.setTextColor(...dark);
       pdf.setFont('helvetica', 'normal');
@@ -548,6 +606,14 @@ export default function BillingWorkspace() {
       pdf.text('Inventory medicine charges', left + 3, y + 2);
       pdf.text(formatPdfAmount(medicineSubtotal), right - 3, y + 2, { align: 'right' });
       y += 7;
+      pdf.setTextColor(...dark);
+      pdf.text('Subtotal', left + 3, y + 2);
+      pdf.text(formatPdfAmount(subtotal), right - 3, y + 2, { align: 'right' });
+      y += 7;
+      pdf.setTextColor(...muted);
+      pdf.text(`Consultation fee discount (${bill.consultationDiscountPercent ?? 0}%)`, left + 3, y + 2);
+      pdf.text(`-${formatPdfAmount(consultationDiscountAmount)}`, right - 3, y + 2, { align: 'right' });
+      y += 7;
       pdf.setFillColor(...soft);
       pdf.setDrawColor(...primary);
       pdf.roundedRect(left, y, width, 14, 1.5, 1.5, 'FD');
@@ -558,6 +624,12 @@ export default function BillingWorkspace() {
       pdf.setTextColor(...primary);
       pdf.setFontSize(12);
       pdf.text(formatPdfAmount(bill.amount), right - 4, y + 9, { align: 'right' });
+      y += 19;
+      pdf.setTextColor(...dark);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(8.5);
+      pdf.text(`Paid: ${formatPdfAmount(bill.paidAmount ?? 0)}`, left + 3, y + 2);
+      pdf.text(`Due: ${formatPdfAmount(bill.dueAmount ?? 0)}`, right - 3, y + 2, { align: 'right' });
 
       const pageCount = pdf.getNumberOfPages();
       for (let page = 1; page <= pageCount; page += 1) {
@@ -589,6 +661,15 @@ export default function BillingWorkspace() {
   }
 
   const activeBill = selectedBill;
+  const billSubtotal = Number(((Number(fee) || 0) + medicineSubtotal).toFixed(2));
+  const consultationFeeDiscountAmount = Number(
+    ((Number(fee) || 0) * (Number(consultationDiscountPercent) || 0) / 100).toFixed(2)
+  );
+  const discountedBillTotal = Number((billSubtotal - consultationFeeDiscountAmount).toFixed(2));
+  const estimatedDue = Number(Math.max(
+    0,
+    discountedBillTotal - (Number(paidAmount) || 0)
+  ).toFixed(2));
   const activeBillClinicalDetails = activeBill
     ? [
         { label: 'Medical history', value: activeBill.patient.history },
@@ -722,21 +803,59 @@ export default function BillingWorkspace() {
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
                 />
               </label>
+              <label className="mt-3 block text-sm font-medium text-slate-700">
+                Consultation fee discount (%)
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.01"
+                  value={consultationDiscountPercent}
+                  onChange={event => setConsultationDiscountPercent(event.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
+                />
+              </label>
               <div className="mt-4 flex items-center justify-between rounded-xl bg-indigo-50 px-4 py-3">
-                <span className="text-sm font-semibold text-indigo-900">Consultation fee</span>
+                <span className="text-sm font-semibold text-indigo-900">Consultation fee before discount</span>
                 <span className="text-lg font-bold text-indigo-900">{formatAmount(Number(fee) || 0)}</span>
               </div>
               <div className="mt-2 flex items-center justify-between gap-3 text-sm text-slate-600">
-                <span>Inventory medicine charges</span>
+                <span>Inventory medicine charges (after medicine discounts)</span>
                 <span>
                   {isLoadingMedicineSubtotal ? 'Loading...' : formatAmount(medicineSubtotal)}
                 </span>
               </div>
-              <div className="mt-3 flex items-center justify-between rounded-xl border border-indigo-100 px-4 py-3">
-                <span className="font-semibold text-slate-800">Estimated total due</span>
-                <span className="text-lg font-bold text-slate-900">
-                  {formatAmount((Number(fee) || 0) + medicineSubtotal)}
-                </span>
+              <div className="mt-3 space-y-2 rounded-xl border border-indigo-100 px-4 py-3">
+                <div className="flex items-center justify-between gap-3 text-sm text-slate-600">
+                  <span>Subtotal</span>
+                  <span>{formatAmount(billSubtotal)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3 text-sm text-slate-600">
+                  <span>Consultation fee discount ({Number(consultationDiscountPercent) || 0}%)</span>
+                  <span>-{formatAmount(consultationFeeDiscountAmount)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3 border-t border-indigo-100 pt-2">
+                  <span className="font-semibold text-slate-800">Discounted total</span>
+                  <span className="text-lg font-bold text-slate-900">
+                    {formatAmount(discountedBillTotal)}
+                  </span>
+                </div>
+                <label className="block text-sm font-medium text-slate-700">
+                  Amount paid (INR)
+                  <input
+                    type="number"
+                    min={0}
+                    max={discountedBillTotal}
+                    step="0.01"
+                    value={paidAmount}
+                    onChange={event => setPaidAmount(event.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
+                  />
+                </label>
+                <div className="flex items-center justify-between gap-3 rounded-lg bg-amber-50 px-3 py-2 text-amber-900">
+                  <span className="font-semibold">Remaining due</span>
+                  <span className="font-bold">{formatAmount(estimatedDue)}</span>
+                </div>
               </div>
               {medicineSubtotalError && (
                 <p role="alert" className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
@@ -882,6 +1001,9 @@ export default function BillingWorkspace() {
                                 <span className="block font-semibold text-slate-800">{medicine.medicineName}</span>
                                 <span className="block text-[9px] text-slate-500 sm:text-[10px]">
                                   {medicine.source === 'inventory' ? 'Clinic inventory' : 'Other'}
+                                  {medicine.discountPercent
+                                    ? ` · ${medicine.discountPercent}% medicine discount`
+                                    : ''}
                                   {medicine.instructions ? ` · ${medicine.instructions}` : ''}
                                 </span>
                               </td>
@@ -916,11 +1038,34 @@ export default function BillingWorkspace() {
                   </div>
                   <div className="mt-1 flex items-center justify-between gap-3 text-xs text-slate-600">
                     <span>Inventory medicine charges</span>
-                    <span>{formatAmount(Math.max(0, activeBill.amount - (activeBill.consultationFee ?? activeBill.amount)))}</span>
+                    <span>
+                      {formatAmount(activeBill.medicines.reduce((total, medicine) =>
+                        total + (medicine.source === 'inventory' ? medicine.lineTotal ?? 0 : 0), 0))}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between gap-3 text-xs text-slate-600">
+                    <span>Subtotal</span>
+                    <span>
+                      {formatAmount((activeBill.consultationFee ?? activeBill.amount) +
+                        activeBill.medicines.reduce((total, medicine) =>
+                          total + (medicine.source === 'inventory' ? medicine.lineTotal ?? 0 : 0), 0))}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between gap-3 text-xs text-slate-600">
+                    <span>Consultation fee discount ({activeBill.consultationDiscountPercent ?? 0}%)</span>
+                    <span>-{formatAmount(activeBill.consultationDiscountAmount ?? 0)}</span>
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-slate-900">
                     <span className="font-bold uppercase tracking-wide">Total amount</span>
                     <span className="text-lg font-bold text-indigo-600">{formatAmount(activeBill.amount)}</span>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between gap-3 text-xs text-slate-600">
+                    <span>Amount paid</span>
+                    <span>{formatAmount(activeBill.paidAmount ?? 0)}</span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between gap-3 text-sm font-semibold text-amber-800">
+                    <span>Remaining due</span>
+                    <span>{formatAmount(activeBill.dueAmount ?? 0)}</span>
                   </div>
                 </section>
                 <footer className="billing-print-section mt-3 flex items-center justify-between gap-3 border-t border-slate-200 pt-2 text-xs text-slate-500">
@@ -972,9 +1117,39 @@ export default function BillingWorkspace() {
                     <span className="mt-0.5 block text-xs text-slate-500">
                       {bill.invoiceNumber} · {formatDate(bill.issuedAt)}
                     </span>
+                    <span className="mt-1 block text-xs font-medium text-amber-700">
+                      Due: {formatAmount(bill.dueAmount ?? 0)}
+                    </span>
                   </span>
                   <span className="font-semibold text-slate-800">{formatAmount(bill.amount)}</span>
                 </button>
+                {(bill.dueAmount ?? 0) > 0 && (
+                  <div className="flex w-full flex-wrap items-center gap-2 pl-12 sm:w-auto sm:pl-0">
+                    <label className="sr-only" htmlFor={`payment-${bill._id}`}>Payment amount</label>
+                    <input
+                      id={`payment-${bill._id}`}
+                      type="number"
+                      min="0.01"
+                      max={bill.dueAmount}
+                      step="0.01"
+                      value={paymentAmounts[bill._id] ?? ''}
+                      onChange={event => setPaymentAmounts(current => ({
+                        ...current,
+                        [bill._id]: event.target.value,
+                      }))}
+                      placeholder="Payment amount"
+                      className="w-36 rounded-lg border border-slate-200 px-2.5 py-2 text-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void recordPayment(bill)}
+                      disabled={recordingPaymentId === bill._id}
+                      className="rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-amber-700 disabled:opacity-50"
+                    >
+                      {recordingPaymentId === bill._id ? 'Saving...' : 'Record payment'}
+                    </button>
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1013,7 +1188,7 @@ export default function BillingWorkspace() {
                   Confirm billing amount
                 </h2>
                 <p id="confirm-issue-bill-description" className="mt-2 text-sm leading-6 text-slate-600">
-                  Are you sure you want to issue the bill for <span className="font-semibold text-slate-900">{selectedAppointment.patientName}</span>? The estimated total, including the <span className="font-semibold text-slate-900">{formatAmount(medicineSubtotal)}</span> inventory medicine charges, is <span className="font-semibold text-slate-900">{formatAmount((Number(fee) || 0) + medicineSubtotal)}</span>.
+                  Are you sure you want to issue the bill for <span className="font-semibold text-slate-900">{selectedAppointment.patientName}</span>? After discounts, the total is <span className="font-semibold text-slate-900">{formatAmount(discountedBillTotal)}</span>, with <span className="font-semibold text-slate-900">{formatAmount(estimatedDue)}</span> remaining due.
                 </p>
                   {error && (
                     <p role="alert" className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">

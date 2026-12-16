@@ -31,6 +31,7 @@ export interface BillMedicine {
   inventoryUnit?: string;
   unitPrice?: number;
   lineTotal?: number;
+  discountPercent?: number;
   dosage: string;
   frequency: string;
   duration: string;
@@ -44,6 +45,10 @@ export interface BillRecord {
   issuedAt: string;
   amount: number;
   consultationFee?: number;
+  consultationDiscountPercent?: number;
+  consultationDiscountAmount?: number;
+  paidAmount?: number;
+  dueAmount?: number;
   issuedBy: string;
   patient: BillPatient;
   medicines: BillMedicine[];
