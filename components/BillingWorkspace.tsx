@@ -8,6 +8,7 @@ import {
   Download,
   FileText,
   Loader2,
+  MessageCircle,
   Printer,
   Search,
   Trash2,
@@ -16,6 +17,10 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import type { BillRecord } from '@/lib/billing';
+import {
+  isValidPatientPhoneNumber,
+  normalizePatientPhoneNumber,
+} from '@/lib/patient-intake';
 
 interface Appointment {
   _id: string;
@@ -169,6 +174,11 @@ export default function BillingWorkspace() {
   const [paymentAmounts, setPaymentAmounts] = useState<Record<string, string>>({});
   const [recordingPaymentId, setRecordingPaymentId] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [isConfirmingWhatsAppSend, setIsConfirmingWhatsAppSend] = useState(false);
+  const [whatsAppRecipient, setWhatsAppRecipient] = useState('');
+  const [isSendingWhatsApp, setIsSendingWhatsApp] = useState(false);
+  const [whatsAppSendError, setWhatsAppSendError] = useState('');
+  const [whatsAppSendSuccess, setWhatsAppSendSuccess] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -234,6 +244,7 @@ export default function BillingWorkspace() {
     const requestId = ++medicineChargeRequestId.current;
     setSelectedAppointment(appointment);
     setSelectedBill(null);
+    setWhatsAppSendSuccess('');
     setFee(appointment.price.toFixed(2));
     setConsultationDiscountPercent('0');
     setPaidAmount('0');
@@ -321,6 +332,7 @@ export default function BillingWorkspace() {
       ));
       setSelectedBill(result);
       setSelectedAppointment(null);
+      setWhatsAppSendSuccess('');
       return true;
     } catch (issueError) {
       setError(issueError instanceof Error ? issueError.message : 'Could not issue this bill.');
@@ -379,9 +391,7 @@ export default function BillingWorkspace() {
     }
   }
 
-  async function downloadPdf(bill: BillRecord) {
-    setIsDownloading(true);
-    setError('');
+  async function createBillPdf(bill: BillRecord) {
     try {
       const { jsPDF } = await import('jspdf');
       const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
@@ -642,11 +652,75 @@ export default function BillingWorkspace() {
         pdf.text(`Issued by ${billValue(bill.issuedBy)}  |  PATIENT COPY`, left, 288);
         pdf.text(`${page} / ${pageCount}`, right, 288, { align: 'right' });
       }
+      return pdf;
+    } catch (pdfError) {
+      throw pdfError instanceof Error ? pdfError : new Error('Could not generate the bill PDF.');
+    }
+  }
+
+  async function downloadPdf(bill: BillRecord) {
+    setIsDownloading(true);
+    setError('');
+    try {
+      const pdf = await createBillPdf(bill);
       pdf.save(`bill-${bill.invoiceNumber}.pdf`);
     } catch (downloadError) {
       setError(downloadError instanceof Error ? downloadError.message : 'Could not download the PDF.');
     } finally {
       setIsDownloading(false);
+    }
+  }
+
+  async function sendBillByWhatsApp(bill: BillRecord) {
+    if (isSendingWhatsApp) return;
+
+    const recipient = normalizePatientPhoneNumber(whatsAppRecipient);
+    if (!isValidPatientPhoneNumber(recipient)) {
+      setWhatsAppSendError('Enter a valid 10-digit WhatsApp number, optionally with the +91 country code.');
+      return;
+    }
+
+    setIsSendingWhatsApp(true);
+    setWhatsAppSendError('');
+    try {
+      const pdf = await createBillPdf(bill);
+      const formData = new FormData();
+      formData.set('recipientPhoneNumber', whatsAppRecipient);
+      formData.set(
+        'file',
+        pdf.output('blob'),
+        `bill-${bill.invoiceNumber}.pdf`
+      );
+
+      const response = await fetch(`/api/bills/${encodeURIComponent(bill._id)}/whatsapp`, {
+        method: 'POST',
+        body: formData,
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        throw new Error(errorMessage(result, 'WhatsApp could not send this bill. Please try again.'));
+      }
+      if (
+        !result ||
+        typeof result !== 'object' ||
+        !('status' in result) ||
+        result.status !== 'sent'
+      ) {
+        throw new Error('Received an invalid WhatsApp delivery response.');
+      }
+
+      setWhatsAppSendSuccess(
+        `Invoice ${bill.invoiceNumber} was sent to +91 ${recipient}.`
+      );
+      setIsConfirmingWhatsAppSend(false);
+    } catch (sendError) {
+      setWhatsAppSendError(
+        sendError instanceof Error
+          ? sendError.message
+          : 'WhatsApp could not send this bill. Please try again.'
+      );
+    } finally {
+      setIsSendingWhatsApp(false);
     }
   }
 
@@ -904,8 +978,30 @@ export default function BillingWorkspace() {
                     {isDownloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                     Download PDF
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWhatsAppRecipient(activeBill.patient.phoneNumber);
+                      setWhatsAppSendError(activeBill.patient.phoneNumber.trim()
+                        ? ''
+                        : 'No phone number is saved on this bill. Enter a WhatsApp number to continue.');
+                      setWhatsAppSendSuccess('');
+                      setIsConfirmingWhatsAppSend(true);
+                    }}
+                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2"
+                    aria-label={`Send bill ${activeBill.invoiceNumber} through WhatsApp`}
+                    title="Send bill through WhatsApp"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    WhatsApp
+                  </button>
                 </div>
               </div>
+              {whatsAppSendSuccess && (
+                <p role="status" className="billing-no-print mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+                  {whatsAppSendSuccess}
+                </p>
+              )}
               <article
                 id="billing-print-document"
                 className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
@@ -1109,6 +1205,7 @@ export default function BillingWorkspace() {
                   onClick={() => {
                     setSelectedAppointment(null);
                     setSelectedBill(bill);
+                    setWhatsAppSendSuccess('');
                   }}
                   className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3 text-left"
                 >
@@ -1168,6 +1265,144 @@ export default function BillingWorkspace() {
             ))}
           </div>
         </section>
+      )}
+
+      {isConfirmingWhatsAppSend && activeBill && (
+        <div className="billing-no-print fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-whatsapp-bill-title"
+            aria-describedby="confirm-whatsapp-bill-description"
+            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/10"
+          >
+            <header className="flex items-start gap-4 border-b border-slate-100 p-5 sm:p-6">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-600/10">
+                <MessageCircle className="h-5 w-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <h2 id="confirm-whatsapp-bill-title" className="text-lg font-semibold text-slate-900">
+                  Send bill through WhatsApp?
+                </h2>
+                <p id="confirm-whatsapp-bill-description" className="mt-1 text-sm leading-6 text-slate-600">
+                  Review the invoice and recipient. The issued bill and its saved patient phone number will not be changed.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close WhatsApp confirmation"
+                disabled={isSendingWhatsApp}
+                onClick={() => setIsConfirmingWhatsAppSend(false)}
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </header>
+
+            <div className="space-y-5 p-5 sm:p-6">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Patient</p>
+                    <p className="mt-1 font-semibold text-slate-900">{activeBill.patient.patientName}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Invoice</p>
+                    <p className="mt-1 font-semibold text-slate-900">{activeBill.invoiceNumber}</p>
+                  </div>
+                </div>
+                <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div>
+                    <dt className="text-xs text-slate-500">Visit date &amp; time</dt>
+                    <dd className="mt-1 text-sm font-medium text-slate-800">
+                      {formatVisitDate(activeBill.patient.preferredDate)}
+                      {activeBill.patient.preferredTime ? ` at ${activeBill.patient.preferredTime}` : ''}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-slate-500">Total</dt>
+                    <dd className="mt-1 text-sm font-semibold text-slate-900">{formatAmount(activeBill.amount)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-slate-500">Paid</dt>
+                    <dd className="mt-1 text-sm font-medium text-slate-800">
+                      {formatAmount(activeBill.paidAmount ?? 0)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-slate-500">Due</dt>
+                    <dd className="mt-1 text-sm font-medium text-amber-700">
+                      {formatAmount(activeBill.dueAmount ?? 0)}
+                    </dd>
+                  </div>
+                </dl>
+                <p className="mt-3 border-t border-slate-200 pt-3 text-xs text-slate-500">
+                  The issued PDF includes the bill details and {activeBill.medicines.length} medicine item{activeBill.medicines.length === 1 ? '' : 's'}.
+                </p>
+              </div>
+
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Phone number saved on the bill
+                </p>
+                <p className="mt-1 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">
+                  {billValue(activeBill.patient.phoneNumber, 'No phone number saved')}
+                </p>
+              </div>
+
+              <div>
+                <label htmlFor="whatsapp-recipient-number" className="text-sm font-semibold text-slate-800">
+                  WhatsApp recipient number
+                </label>
+                <input
+                  id="whatsapp-recipient-number"
+                  type="tel"
+                  autoComplete="tel"
+                  inputMode="tel"
+                  value={whatsAppRecipient}
+                  onChange={event => {
+                    setWhatsAppRecipient(event.target.value);
+                    setWhatsAppSendError('');
+                  }}
+                  placeholder="10-digit number or +91 number"
+                  disabled={isSendingWhatsApp}
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-emerald-400 focus:ring-4 focus:ring-emerald-500/10 disabled:bg-slate-50"
+                />
+                <p className="mt-1.5 text-xs leading-5 text-slate-500">
+                  You may edit the recipient for this message only. This will not update the patient number on the issued bill.
+                </p>
+              </div>
+
+              {whatsAppSendError && (
+                <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm text-rose-700">
+                  {whatsAppSendError}
+                </p>
+              )}
+            </div>
+
+            <footer className="flex flex-col-reverse gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
+              <button
+                type="button"
+                disabled={isSendingWhatsApp}
+                onClick={() => setIsConfirmingWhatsAppSend(false)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSendingWhatsApp || !whatsAppRecipient.trim()}
+                onClick={() => void sendBillByWhatsApp(activeBill)}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60"
+              >
+                {isSendingWhatsApp
+                  ? <Loader2 className="h-4 w-4 animate-spin" />
+                  : <MessageCircle className="h-4 w-4" />}
+                {isSendingWhatsApp ? 'Sending bill...' : 'Confirm and send PDF'}
+              </button>
+            </footer>
+          </section>
+        </div>
       )}
 
       {isConfirmingIssue && selectedAppointment && (
