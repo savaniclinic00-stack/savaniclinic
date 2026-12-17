@@ -88,6 +88,46 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(patient);
     }
 
+    if (action === 'send-whatsapp') {
+      if (auth.user.role !== 'receptionist') {
+        return NextResponse.json({ error: 'Only reception can send a WhatsApp booking' }, { status: 403 });
+      }
+      if (!('patientId' in body) || typeof body.patientId !== 'string' || !Types.ObjectId.isValid(body.patientId)) {
+        return NextResponse.json({ error: 'Invalid patient ID' }, { status: 400 });
+      }
+      if (await Appointment.exists({ isInConsultation: true })) {
+        return NextResponse.json(
+          { error: 'Complete or cancel the current patient before sending another to the doctor.' },
+          { status: 409 }
+        );
+      }
+      if (await Appointment.exists({ queueStatus: 'waiting' })) {
+        return NextResponse.json(
+          { error: 'Send the patient already requested by the doctor before sending another patient.' },
+          { status: 409 }
+        );
+      }
+
+      const patient = await Appointment.findOneAndUpdate(
+        {
+          _id: body.patientId,
+          bookingSource: 'WhatsApp',
+          queueStatus: 'reception',
+          status: 'Confirmed',
+        },
+        { $set: { queueStatus: 'attending', isInConsultation: true } },
+        { returnDocument: 'after', runValidators: true }
+      ).select('-photoDataUrl').lean();
+
+      if (!patient) {
+        return NextResponse.json(
+          { error: 'This WhatsApp booking is no longer waiting at reception.' },
+          { status: 409 }
+        );
+      }
+      return NextResponse.json(patient);
+    }
+
     if (action === 'call-next') {
       if (auth.user.role !== 'doctor') {
         return NextResponse.json({ error: 'Only a doctor can call the next patient' }, { status: 403 });
@@ -138,6 +178,12 @@ export async function POST(req: NextRequest) {
       if (action === 'send-next') {
         return NextResponse.json(
           { error: 'Complete or cancel the current patient before sending the next patient.' },
+          { status: 409 }
+        );
+      }
+      if (action === 'send-whatsapp') {
+        return NextResponse.json(
+          { error: 'Complete or cancel the current patient before sending another to the doctor.' },
           { status: 409 }
         );
       }

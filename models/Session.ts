@@ -4,8 +4,11 @@ export type BookingStep =
   | 'ASK_PATIENT_TYPE'
   | 'ASK_DEPARTMENT'
   | 'ASK_NAME'
+  | 'ASK_AGE'
+  | 'ASK_SEX'
   | 'ASK_DATE'
   | 'ASK_TIME'
+  | 'ASK_VISIT_TIME'
   | 'ASK_SYMPTOMS'
   | 'ASK_PHONE';
 
@@ -13,6 +16,8 @@ export interface SessionData {
   patientType?: string;
   department?: string;
   patientName?: string;
+  age?: string;
+  sex?: string;
   preferredDate?: string;
   preferredTime?: string;
   symptoms?: string;

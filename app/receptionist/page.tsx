@@ -15,7 +15,9 @@ import {
   CheckCircle,
   Clock3,
   Loader2,
+  MessageCircle,
   Plus,
+  Send,
   Trash2,
   UserRound,
   Users,
@@ -50,6 +52,8 @@ interface Appointment {
   spo2?: string;
   investigationFindings?: string;
   price?: number;
+  bookingSource?: 'WhatsApp' | 'Walk-in';
+  queueStatus?: 'reception' | 'waiting' | 'called' | 'attending';
 }
 
 function isAppointment(value: unknown): value is Appointment {
@@ -63,6 +67,10 @@ function isAppointment(value: unknown): value is Appointment {
     typeof appointment.preferredDate === 'string' &&
     typeof appointment.preferredTime === 'string' &&
     ['Confirmed', 'Completed', 'Cancelled'].includes(String(appointment.status)) &&
+    (appointment.bookingSource === undefined ||
+      appointment.bookingSource === 'WhatsApp' || appointment.bookingSource === 'Walk-in') &&
+    (appointment.queueStatus === undefined ||
+      ['reception', 'waiting', 'called', 'attending'].includes(String(appointment.queueStatus))) &&
     (appointment.photoUrl === undefined || typeof appointment.photoUrl === 'string') &&
     (appointment.createdAt === undefined || typeof appointment.createdAt === 'string')
   );
@@ -118,6 +126,7 @@ export default function ReceptionistDashboard() {
   const [error, setError] = useState('');
   const [isAddPatientOpen, setIsAddPatientOpen] = useState(false);
   const [deletingAppointmentId, setDeletingAppointmentId] = useState<string | null>(null);
+  const [sendingAppointmentId, setSendingAppointmentId] = useState<string | null>(null);
   const [appointmentToDelete, setAppointmentToDelete] = useState<Appointment | null>(null);
   const [deleteError, setDeleteError] = useState('');
   const today = getLocalDate();
@@ -150,8 +159,12 @@ export default function ReceptionistDashboard() {
     }
 
     void loadAppointments();
+    const refreshInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadAppointments();
+    }, 10000);
     return () => {
       cancelled = true;
+      window.clearInterval(refreshInterval);
     };
   }, []);
 
@@ -174,6 +187,42 @@ export default function ReceptionistDashboard() {
     }
     if (!isAppointment(result)) throw new Error('Received an invalid patient response.');
     setAppointments(current => [result, ...current]);
+  }
+
+  async function sendWhatsAppAppointmentToDoctor(appointment: Appointment) {
+    if (sendingAppointmentId) return;
+
+    setSendingAppointmentId(appointment._id);
+    setError('');
+    try {
+      const response = await fetch('/api/appointments/queue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'send-whatsapp',
+          patientId: appointment._id,
+        }),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        const message = result && typeof result === 'object' && 'error' in result
+          ? result.error
+          : 'Could not send this appointment to the doctor.';
+        throw new Error(typeof message === 'string' ? message : 'Could not send this appointment to the doctor.');
+      }
+      if (!isAppointment(result) || result._id !== appointment._id) {
+        throw new Error('Received an invalid appointment response.');
+      }
+      setAppointments(current => current.map(item =>
+        item._id === appointment._id ? result : item
+      ));
+    } catch (sendError) {
+      setError(sendError instanceof Error
+        ? sendError.message
+        : 'Could not send this appointment to the doctor.');
+    } finally {
+      setSendingAppointmentId(null);
+    }
   }
 
   async function deletePatient(appointment: Appointment) {
@@ -408,6 +457,47 @@ export default function ReceptionistDashboard() {
             <div className="divide-y divide-slate-100">
               {selectedDayAppointments.map(appointment => (
                 <div key={appointment._id} className="flex items-center gap-2 px-3 py-3.5 transition hover:bg-slate-50 sm:gap-3 sm:px-5">
+                  {appointment.bookingSource === 'WhatsApp' && (
+                    <button
+                      type="button"
+                      disabled={
+                        appointment.queueStatus !== 'reception' ||
+                        appointment.status !== 'Confirmed' ||
+                        !!sendingAppointmentId
+                      }
+                      onClick={() => void sendWhatsAppAppointmentToDoctor(appointment)}
+                      title={
+                        appointment.queueStatus === 'attending'
+                          ? 'Patient is with the doctor'
+                          : appointment.queueStatus === 'waiting'
+                            ? 'The doctor has already requested this patient'
+                            : appointment.queueStatus === 'reception'
+                              ? 'Send this patient to the doctor'
+                              : 'This appointment is not waiting at reception'
+                      }
+                      aria-label={`Send ${appointment.patientName} to the doctor`}
+                      className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-2.5 text-sky-700 shadow-sm transition hover:bg-sky-100 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 sm:px-3"
+                    >
+                      {sendingAppointmentId === appointment._id
+                        ? <Loader2 className="h-4 w-4 animate-spin" />
+                        : <Send className="h-4 w-4" />}
+                      <span className="hidden text-xs font-semibold sm:inline">
+                        {sendingAppointmentId === appointment._id
+                          ? 'Sending'
+                          : appointment.queueStatus === 'attending'
+                            ? 'With doctor'
+                            : appointment.queueStatus === 'waiting'
+                              ? 'Requested'
+                              : appointment.queueStatus === 'reception'
+                                ? 'Send'
+                                : appointment.status === 'Cancelled'
+                                  ? 'Cancelled'
+                                  : appointment.status === 'Completed'
+                                    ? 'Completed'
+                                    : 'Sent'}
+                      </span>
+                    </button>
+                  )}
                   <PatientPhotoViewer
                     patientId={appointment._id}
                     patientName={appointment.patientName}
@@ -433,7 +523,19 @@ export default function ReceptionistDashboard() {
                     className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-slate-900">{appointment.patientName}</p>
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <p className="truncate text-sm font-semibold text-slate-900">{appointment.patientName}</p>
+                        {appointment.bookingSource === 'WhatsApp' && (
+                          <span
+                            title="Booked through WhatsApp"
+                            aria-label="Booked through WhatsApp"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-600/20"
+                          >
+                            <MessageCircle className="h-3 w-3" aria-hidden="true" />
+                            WhatsApp
+                          </span>
+                        )}
+                      </div>
                       <p className="mt-0.5 truncate text-xs text-slate-500">
                         {appointment.department} <span className="px-1 text-slate-300">·</span> {appointment.phoneNumber}
                       </p>

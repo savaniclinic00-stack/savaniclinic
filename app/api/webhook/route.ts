@@ -8,6 +8,7 @@ import {
   getServiceByDepartment,
 } from '@/lib/departments';
 import {
+  isValidPatientDepartment,
   isValidPatientPhoneNumber,
   isValidPatientType,
   isValidVisitDate,
@@ -40,6 +41,40 @@ export async function GET(req: NextRequest) {
   return new NextResponse('Forbidden', { status: 403 });
 }
 
+function getClinicDate() {
+  const now = new Date();
+  const year = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+  }).format(now);
+  const month = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    month: '2-digit',
+  }).format(now);
+  const day = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+  }).format(now);
+  return `${year}-${month}-${day}`;
+}
+
+const sexOptions = ['Female', 'Male', 'Other', 'Prefer not to say'];
+
+function isValidPatientAge(value: string) {
+  return /^\d{1,3}$/.test(value) && Number(value) <= 130;
+}
+
+async function sendStartPrompt(from: string, message: string) {
+  await sendWhatsAppButtons(
+    from,
+    `${message}\n\nWe'll use this WhatsApp number, set the visit date to today, and book under General Medicine. Are you a new or returning patient?`,
+    [
+      { id: 'New Patient', title: 'New Patient' },
+      { id: 'Returning Patient', title: 'Returning Patient' },
+    ]
+  );
+}
+
 // ============================================
 // POST receives every inbound message event from Meta. We keep the
 // conversation state (which question we're on + answers so far) in a
@@ -63,6 +98,15 @@ export async function POST(req: NextRequest) {
     }
 
     const from: string = message.from; // e.g. "919876543210"
+    const patientPhoneNumber = normalizePatientPhoneNumber(from);
+    if (!isValidPatientPhoneNumber(patientPhoneNumber)) {
+      await sendWhatsAppText(
+        from,
+        'We could not use this WhatsApp number as a clinic phone number. Please contact the clinic to book your visit.'
+      );
+      return NextResponse.json({ status: 'invalid_sender_phone' });
+    }
+
     const { text, replyId } = extractIncomingMessage(message);
     const userInput = (replyId ?? text ?? '').trim();
 
@@ -75,14 +119,7 @@ export async function POST(req: NextRequest) {
         step: 'ASK_PATIENT_TYPE',
         data: {},
       });
-      await sendWhatsAppButtons(
-        from,
-        "👋 Welcome! I'm the booking assistant. Are you a new or returning patient?",
-        [
-          { id: 'New Patient', title: 'New Patient' },
-          { id: 'Returning Patient', title: 'Returning Patient' },
-        ]
-      );
+      await sendStartPrompt(from, "👋 Welcome! I'm the booking assistant.");
       return NextResponse.json({ status: 'started' });
     }
 
@@ -91,14 +128,7 @@ export async function POST(req: NextRequest) {
       session.step = 'ASK_PATIENT_TYPE';
       session.data = {};
       await saveSession(session);
-      await sendWhatsAppButtons(
-        from,
-        "Let's start again. Are you a new or returning patient?",
-        [
-          { id: 'New Patient', title: 'New Patient' },
-          { id: 'Returning Patient', title: 'Returning Patient' },
-        ]
-      );
+      await sendStartPrompt(from, "Let's start again.");
       return NextResponse.json({ status: 'restarted' });
     }
 
@@ -115,6 +145,80 @@ export async function POST(req: NextRequest) {
 async function saveSession(session: ISession) {
   session.markModified('data');
   await session.save();
+}
+
+async function completeBooking(
+  from: string,
+  session: ISession,
+  phoneNumber: string
+) {
+  const { data } = session;
+  const patientName = data.patientName?.trim();
+  const department = data.department ?? DEPARTMENTS[0].label;
+  const preferredDate = data.preferredDate ?? getClinicDate();
+
+  if (
+    !patientName ||
+    !isValidPatientType(data.patientType) ||
+    !isValidPatientDepartment(department) ||
+    !isValidVisitDate(preferredDate) ||
+    !isValidVisitTime(data.preferredTime)
+  ) {
+    await Session.deleteOne({ phoneNumber: from });
+    await sendWhatsAppText(
+      from,
+      'Your booking session was incomplete. Reply "hi" to start again.'
+    );
+    return;
+  }
+
+  const service = getServiceByDepartment(department);
+  const patientCode = await getOrCreatePatientCode(patientName, phoneNumber);
+
+  const appointment = await Appointment.create({
+    patientName,
+    phoneNumber,
+    patientCode,
+    patientType: data.patientType,
+    department,
+    assignedDoctor: null,
+    preferredDate,
+    preferredTime: data.preferredTime,
+    symptoms: data.symptoms ?? 'Not provided',
+    photoUrl: '',
+    history: '',
+    sex: data.sex ?? '',
+    age: data.age ?? '',
+    knownCaseOf: '',
+    sensitiveTo: '',
+    pastPersonalHistory: '',
+    remarks: '',
+    temperature: '',
+    bloodPressure: '',
+    weight: '',
+    rbs: '',
+    spo2: '',
+    investigationFindings: '',
+    status: 'Confirmed',
+    bookingSource: 'WhatsApp',
+    queueStatus: 'reception',
+    price: service?.price ?? 0,
+  });
+
+  await Session.deleteOne({ phoneNumber: from });
+
+  await sendWhatsAppText(
+    from,
+    `✅ Booking confirmed!\n\n` +
+      `Patient: ${appointment.patientName}\n` +
+      `Age: ${appointment.age || 'Not provided'}\n` +
+      `Sex: ${appointment.sex}\n` +
+      `Department: ${appointment.department}\n` +
+      `Date: ${appointment.preferredDate}\n` +
+      `Time: ${appointment.preferredTime}\n` +
+      `Phone: ${appointment.phoneNumber}\n\n` +
+      `Our staff will assign a doctor and reach out if anything changes. Reply "restart" any time to book another appointment.`
+  );
 }
 
 async function handleStep(from: string, input: string, session: ISession) {
@@ -140,15 +244,10 @@ async function handleStep(from: string, input: string, session: ISession) {
         break;
       }
       session.data.patientType = patientType;
-      session.step = 'ASK_DEPARTMENT';
+      session.step = 'ASK_NAME';
       await saveSession(session);
 
-      await sendWhatsAppList(
-        from,
-        'Which department would you like to book with?',
-        'Choose department',
-        DEPARTMENTS.map((d) => ({ id: d.id, title: d.label }))
-      );
+      await sendWhatsAppText(from, "What's the patient's full name?");
       break;
     }
 
@@ -183,12 +282,58 @@ async function handleStep(from: string, input: string, session: ISession) {
         break;
       }
       session.data.patientName = patientName;
-      session.step = 'ASK_DATE';
+      session.step = 'ASK_AGE';
       await saveSession(session);
 
       await sendWhatsAppText(
         from,
-        'What visit date would you prefer? Enter it as YYYY-MM-DD (year-month-day).'
+        'What is the patient’s age in years? Reply "skip" if you prefer not to provide it.'
+      );
+      break;
+    }
+
+    case 'ASK_AGE': {
+      const age = input.trim();
+      if (!/^skip$/i.test(age) && !isValidPatientAge(age)) {
+        await sendWhatsAppText(
+          from,
+          'Please enter an age from 0 to 130, or reply "skip".'
+        );
+        break;
+      }
+      session.data.age = /^skip$/i.test(age) ? '' : age;
+      session.step = 'ASK_SEX';
+      await saveSession(session);
+
+      await sendWhatsAppList(
+        from,
+        'What is the patient’s sex?',
+        'Select sex',
+        sexOptions.map((option) => ({ id: option, title: option }))
+      );
+      break;
+    }
+
+    case 'ASK_SEX': {
+      const sex = sexOptions.find(
+        (option) => option.toLowerCase() === input.trim().toLowerCase()
+      );
+      if (!sex) {
+        await sendWhatsAppList(
+          from,
+          'Please select one of the listed options for the patient’s sex.',
+          'Select sex',
+          sexOptions.map((option) => ({ id: option, title: option }))
+        );
+        break;
+      }
+      session.data.sex = sex;
+      session.step = 'ASK_VISIT_TIME';
+      await saveSession(session);
+
+      await sendWhatsAppText(
+        from,
+        'What visit time would you prefer? Enter 24-hour time as HH:mm (for example, 09:30).'
       );
       break;
     }
@@ -259,70 +404,23 @@ async function handleStep(from: string, input: string, session: ISession) {
         break;
       }
 
-      session.data.phoneNumber = phoneNumber;
-      await saveSession(session);
-      const { data } = session;
-      const patientName = data.patientName?.trim();
+      await completeBooking(from, session, phoneNumber);
+      break;
+    }
 
-      if (
-        !patientName ||
-        !isValidPatientType(data.patientType) ||
-        !data.department ||
-        !isValidVisitDate(data.preferredDate) ||
-        !isValidVisitTime(data.preferredTime)
-      ) {
-        await Session.deleteOne({ phoneNumber: from });
+    case 'ASK_VISIT_TIME': {
+      if (!isValidVisitTime(input)) {
         await sendWhatsAppText(
           from,
-          'Your booking session was incomplete. Reply "hi" to start again.'
+          'Please enter a valid visit time in 24-hour HH:mm format (for example, 09:30).'
         );
         break;
       }
-
-      const service = getServiceByDepartment(data.department);
-      const patientCode = await getOrCreatePatientCode(patientName, phoneNumber);
-
-      const appointment = await Appointment.create({
-        patientName,
-        phoneNumber,
-        patientCode,
-        patientType: data.patientType,
-        department: data.department,
-        assignedDoctor: null,
-        preferredDate: data.preferredDate,
-        preferredTime: data.preferredTime,
-        symptoms: data.symptoms,
-        photoUrl: '',
-        history: '',
-        sex: '',
-        age: '',
-        knownCaseOf: '',
-        sensitiveTo: '',
-        pastPersonalHistory: '',
-        remarks: '',
-        temperature: '',
-        bloodPressure: '',
-        weight: '',
-        rbs: '',
-        spo2: '',
-        investigationFindings: '',
-        status: 'Confirmed',
-        bookingSource: 'WhatsApp',
-        price: service?.price ?? 0,
-      });
-
-      // Conversation finished — remove the session so a future message
-      // starts a fresh booking.
-      await Session.deleteOne({ phoneNumber: from });
-
-      await sendWhatsAppText(
+      session.data.preferredTime = input;
+      await completeBooking(
         from,
-        `✅ Booking confirmed!\n\n` +
-          `Patient: ${appointment.patientName}\n` +
-          `Department: ${appointment.department}\n` +
-          `Date: ${appointment.preferredDate}\n` +
-          `Time: ${appointment.preferredTime}\n\n` +
-          `Our staff will assign a doctor and reach out if anything changes. Reply "restart" any time to book another appointment.`
+        session,
+        normalizePatientPhoneNumber(from)
       );
       break;
     }
