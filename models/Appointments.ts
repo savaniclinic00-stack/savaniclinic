@@ -37,6 +37,7 @@ export interface IAppointment extends Document {
   bookingSource: AppointmentSource;
   registeredByRole: 'doctor' | 'receptionist' | null;
   appointmentDeletedAt: Date | null;
+  autoCancelledAt?: Date;
   price: number;
   createdAt: Date;
   updatedAt: Date;
@@ -98,10 +99,14 @@ const AppointmentSchema = new Schema<IAppointment>(
       default: null,
     },
     appointmentDeletedAt: { type: Date, default: null },
+    autoCancelledAt: { type: Date },
     price: { type: Number, default: 0 },
   },
   { timestamps: true, collection: 'appointments' }
 );
+
+AppointmentSchema.index({ status: 1, preferredDate: 1 });
+AppointmentSchema.index({ autoCancelledAt: 1 }, { sparse: true });
 
 AppointmentSchema.index(
   { queueStatus: 1 },

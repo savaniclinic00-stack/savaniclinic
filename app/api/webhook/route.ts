@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
-import Session, { BookingStep, ISession } from '@/models/Session';
+import Session, { BookingStep, BotLanguage, ISession } from '@/models/Session';
 import Appointment from '../../../models/Appointments';
 import { getOrCreatePatientCode } from '@/lib/patient-code';
 import {
@@ -60,18 +60,272 @@ function getClinicDate() {
 
 const sexOptions = ['Female', 'Male', 'Other', 'Prefer not to say'];
 
+interface BotCopy {
+  dateQuestion: string;
+  patientTypeQuestion: string;
+  patientTypeInvalid: string;
+  newPatient: string;
+  returningPatient: string;
+  departmentQuestion: string;
+  departmentButton: string;
+  departmentInvalid: string;
+  nameQuestion: string;
+  nameInvalid: string;
+  ageQuestion: string;
+  ageInvalid: string;
+  sexQuestion: string;
+  sexInvalid: string;
+  preferredTimeQuestion: string;
+  dateInvalid: string;
+  timeInvalid: string;
+  symptomsQuestion: string;
+  symptomsInvalid: string;
+  phoneQuestion: string;
+  phoneInvalid: string;
+  incomplete: string;
+  confirmed: string;
+  patientLabel: string;
+  ageLabel: string;
+  sexLabel: string;
+  departmentLabel: string;
+  dateLabel: string;
+  timeLabel: string;
+  phoneLabel: string;
+  notProvided: string;
+  postBooking: string;
+  restartHint: string;
+}
+
+const botCopy: Record<BotLanguage, BotCopy> = {
+  en: {
+    dateQuestion:
+      'What date would you like to book your appointment for? Enter it as YYYY-MM-DD (year-month-day).',
+    patientTypeQuestion:
+      "We'll use this WhatsApp number and book under General Medicine. Are you a new or returning patient?",
+    patientTypeInvalid: 'Please choose whether this is a new or returning patient.',
+    newPatient: 'New Patient',
+    returningPatient: 'Returning Patient',
+    departmentQuestion: 'Please choose a department from the list.',
+    departmentButton: 'Choose department',
+    departmentInvalid: 'Please choose a department from the list.',
+    nameQuestion: "What's the patient's full name?",
+    nameInvalid: 'Please enter the patient’s full name (up to 120 characters).',
+    ageQuestion: 'What is the patient’s age in years? Reply "skip" if you prefer not to provide it.',
+    ageInvalid: 'Please enter an age from 0 to 130, or reply "skip".',
+    sexQuestion: 'What is the patient’s sex?',
+    sexInvalid: 'Please select one of the listed options for the patient’s sex.',
+    preferredTimeQuestion:
+      'What visit time would you prefer? Enter 24-hour time as HH:mm (for example, 09:30).',
+    dateInvalid: 'Please enter a valid visit date in YYYY-MM-DD format (year-month-day).',
+    timeInvalid:
+      'Please enter a valid visit time in 24-hour HH:mm format (for example, 09:30).',
+    symptomsQuestion: 'Briefly describe the reason for the visit or any symptoms (or reply "skip").',
+    symptomsInvalid: 'Please keep the visit reason or symptoms to 1,000 characters or fewer, or reply "skip".',
+    phoneQuestion:
+      'What is the patient’s 10-digit mobile number? You may include +91; we will save it in the same 10-digit format as the clinic form.',
+    phoneInvalid: 'Please enter a valid 10-digit mobile number, optionally with the +91 country code.',
+    incomplete: 'Your booking session was incomplete. Reply "hi" to start again.',
+    confirmed: 'Booking confirmed!',
+    patientLabel: 'Patient',
+    ageLabel: 'Age',
+    sexLabel: 'Sex',
+    departmentLabel: 'Department',
+    dateLabel: 'Date',
+    timeLabel: 'Time',
+    phoneLabel: 'Phone',
+    notProvided: 'Not provided',
+    postBooking:
+      'Our staff will assign a doctor and reach out if anything changes. Reply "restart" any time to book another appointment.',
+    restartHint: 'Reply "hi" to start a new booking.',
+  },
+  hi: {
+    dateQuestion:
+      'आप किस तारीख को अपॉइंटमेंट बुक करना चाहते हैं? तारीख YYYY-MM-DD प्रारूप में लिखें (वर्ष-महीना-दिन)।',
+    patientTypeQuestion:
+      'हम इसी WhatsApp नंबर का उपयोग करेंगे और जनरल मेडिसिन में अपॉइंटमेंट बुक करेंगे। क्या आप नए मरीज़ हैं या पहले से पंजीकृत?',
+    patientTypeInvalid: 'कृपया बताएं कि आप नए मरीज़ हैं या पहले से पंजीकृत हैं।',
+    newPatient: 'नए मरीज़',
+    returningPatient: 'पहले से पंजीकृत',
+    departmentQuestion: 'कृपया सूची में से विभाग चुनें।',
+    departmentButton: 'विभाग चुनें',
+    departmentInvalid: 'कृपया सूची में से विभाग चुनें।',
+    nameQuestion: 'मरीज़ का पूरा नाम क्या है?',
+    nameInvalid: 'कृपया मरीज़ का पूरा नाम लिखें (अधिकतम 120 अक्षर)।',
+    ageQuestion: 'मरीज़ की उम्र कितनी है? बताना न चाहें तो "skip" लिखें।',
+    ageInvalid: 'कृपया 0 से 130 के बीच उम्र लिखें या "skip" लिखें।',
+    sexQuestion: 'मरीज़ का लिंग क्या है?',
+    sexInvalid: 'कृपया सूची में से मरीज़ का लिंग चुनें।',
+    preferredTimeQuestion: 'आप किस समय आना चाहेंगे? 24-घंटे के HH:mm प्रारूप में लिखें (जैसे 09:30)।',
+    dateInvalid: 'कृपया तारीख YYYY-MM-DD प्रारूप में लिखें (वर्ष-महीना-दिन)।',
+    timeInvalid: 'कृपया समय 24-घंटे के HH:mm प्रारूप में लिखें (जैसे 09:30)।',
+    symptomsQuestion: 'विज़िट का कारण या लक्षण संक्षेप में बताएं (या "skip" लिखें)।',
+    symptomsInvalid: 'कृपया कारण या लक्षण 1,000 अक्षरों तक लिखें या "skip" लिखें।',
+    phoneQuestion:
+      'मरीज़ का 10 अंकों का मोबाइल नंबर क्या है? आप +91 भी जोड़ सकते हैं; नंबर क्लिनिक फ़ॉर्म की तरह 10 अंकों में सहेजा जाएगा।',
+    phoneInvalid: 'कृपया 10 अंकों का मोबाइल नंबर लिखें। आप +91 जोड़ सकते हैं।',
+    incomplete: 'आपकी बुकिंग अधूरी रह गई। फिर से शुरू करने के लिए "hi" लिखें।',
+    confirmed: 'अपॉइंटमेंट बुक हो गया!',
+    patientLabel: 'मरीज़',
+    ageLabel: 'उम्र',
+    sexLabel: 'लिंग',
+    departmentLabel: 'विभाग',
+    dateLabel: 'तारीख',
+    timeLabel: 'समय',
+    phoneLabel: 'फ़ोन',
+    notProvided: 'नहीं बताया',
+    postBooking:
+      'हमारा स्टाफ़ डॉक्टर तय करेगा और बदलाव होने पर आपसे संपर्क करेगा। दूसरा अपॉइंटमेंट बुक करने के लिए कभी भी "restart" लिखें।',
+    restartHint: 'नई बुकिंग शुरू करने के लिए "hi" लिखें।',
+  },
+  gu: {
+    dateQuestion:
+      'તમે કઈ તારીખે એપોઇન્ટમેન્ટ બુક કરવા માંગો છો? તારીખ YYYY-MM-DD ફોર્મેટમાં લખો (વર્ષ-મહિનો-દિવસ).',
+    patientTypeQuestion:
+      'અમે આ WhatsApp નંબરનો ઉપયોગ કરીશું અને જનરલ મેડિસિનમાં એપોઇન્ટમેન્ટ બુક કરીશું. તમે નવા દર્દી છો કે પહેલેથી નોંધાયેલા?',
+    patientTypeInvalid: 'કૃપા કરીને પસંદ કરો કે તમે નવા દર્દી છો કે પહેલેથી નોંધાયેલા છો.',
+    newPatient: 'નવા દર્દી',
+    returningPatient: 'પહેલેથી નોંધાયેલા',
+    departmentQuestion: 'કૃપા કરીને યાદીમાંથી વિભાગ પસંદ કરો.',
+    departmentButton: 'વિભાગ પસંદ કરો',
+    departmentInvalid: 'કૃપા કરીને યાદીમાંથી વિભાગ પસંદ કરો.',
+    nameQuestion: 'દર્દીનું પૂરું નામ શું છે?',
+    nameInvalid: 'કૃપા કરીને દર્દીનું પૂરું નામ લખો (વધુમાં વધુ 120 અક્ષર).',
+    ageQuestion: 'દર્દીની ઉંમર કેટલી છે? જણાવવા ન ઇચ્છતા હો તો "skip" લખો.',
+    ageInvalid: 'કૃપા કરીને 0 થી 130 વચ્ચેની ઉંમર લખો અથવા "skip" લખો.',
+    sexQuestion: 'દર્દીનું લિંગ શું છે?',
+    sexInvalid: 'કૃપા કરીને યાદીમાંથી દર્દીનું લિંગ પસંદ કરો.',
+    preferredTimeQuestion: 'તમને કયો સમય અનુકૂળ છે? 24-કલાકના HH:mm ફોર્મેટમાં લખો (જેમ કે 09:30).',
+    dateInvalid: 'કૃપા કરીને તારીખ YYYY-MM-DD ફોર્મેટમાં લખો (વર્ષ-મહિનો-દિવસ).',
+    timeInvalid: 'કૃપા કરીને સમય 24-કલાકના HH:mm ફોર્મેટમાં લખો (જેમ કે 09:30).',
+    symptomsQuestion: 'મુલાકાતનું કારણ અથવા લક્ષણો ટૂંકમાં જણાવો (અથવા "skip" લખો).',
+    symptomsInvalid: 'કૃપા કરીને કારણ અથવા લક્ષણો 1,000 અક્ષર સુધી લખો અથવા "skip" લખો.',
+    phoneQuestion:
+      'દર્દીનો 10 અંકનો મોબાઇલ નંબર શું છે? તમે +91 ઉમેરી શકો છો; નંબર ક્લિનિક ફોર્મની જેમ 10 અંકમાં સાચવવામાં આવશે.',
+    phoneInvalid: 'કૃપા કરીને 10 અંકનો મોબાઇલ નંબર લખો. તમે +91 ઉમેરી શકો છો.',
+    incomplete: 'તમારી બુકિંગ પ્રક્રિયા અધૂરી રહી. ફરી શરૂ કરવા માટે "hi" લખો.',
+    confirmed: 'એપોઇન્ટમેન્ટ બુક થઈ ગઈ!',
+    patientLabel: 'દર્દી',
+    ageLabel: 'ઉંમર',
+    sexLabel: 'લિંગ',
+    departmentLabel: 'વિભાગ',
+    dateLabel: 'તારીખ',
+    timeLabel: 'સમય',
+    phoneLabel: 'ફોન',
+    notProvided: 'જણાવ્યું નથી',
+    postBooking:
+      'અમારો સ્ટાફ ડૉક્ટર નક્કી કરશે અને કોઈ ફેરફાર થશે તો સંપર્ક કરશે. બીજી એપોઇન્ટમેન્ટ બુક કરવા માટે ક્યારે પણ "restart" લખો.',
+    restartHint: 'નવી બુકિંગ શરૂ કરવા માટે "hi" લખો.',
+  },
+};
+
+const departmentLabels: Record<BotLanguage, Record<string, string>> = {
+  en: Object.fromEntries(DEPARTMENTS.map(department => [department.id, department.label])),
+  hi: {
+    general_medicine: 'सामान्य चिकित्सा',
+    dental_care: 'दंत चिकित्सा',
+    pediatrics: 'बाल रोग',
+    cardiology: 'हृदय रोग',
+    orthopedics: 'हड्डी रोग',
+    gynecology: 'स्त्री रोग',
+    ent: 'कान-नाक-गला',
+    dermatology: 'त्वचा रोग',
+    other: 'अन्य / निश्चित नहीं',
+  },
+  gu: {
+    general_medicine: 'સામાન્ય દવા',
+    dental_care: 'દાંતની સારવાર',
+    pediatrics: 'બાળરોગ',
+    cardiology: 'હૃદયરોગ',
+    orthopedics: 'હાડકાંના રોગ',
+    gynecology: 'સ્ત્રીરોગ',
+    ent: 'કાન-નાક-ગળું',
+    dermatology: 'ત્વચા રોગ',
+    other: 'અન્ય / ખાતરી નથી',
+  },
+};
+
+const sexLabels: Record<BotLanguage, Record<string, string>> = {
+  en: Object.fromEntries(sexOptions.map(option => [option, option])),
+  hi: {
+    Female: 'महिला',
+    Male: 'पुरुष',
+    Other: 'अन्य',
+    'Prefer not to say': 'बताना नहीं चाहते',
+  },
+  gu: {
+    Female: 'સ્ત્રી',
+    Male: 'પુરુષ',
+    Other: 'અન્ય',
+    'Prefer not to say': 'જણાવવું નથી',
+  },
+};
+
+const languageButtons = [
+  { id: 'language_en', title: 'English' },
+  { id: 'language_hi', title: 'हिन्दी' },
+  { id: 'language_gu', title: 'ગુજરાતી' },
+] satisfies { id: string; title: string }[];
+
+function parseBotLanguage(input: string): BotLanguage | null {
+  const normalized = input.trim().toLocaleLowerCase().replace(/^language_/, '');
+  if (normalized === 'en' || normalized === 'english') return 'en';
+  if (['hi', 'hindi', 'हिन्दी', 'हिंदी'].includes(normalized)) return 'hi';
+  if (['gu', 'gujarati', 'ગુજરાતી'].includes(normalized)) return 'gu';
+  return null;
+}
+
 function isValidPatientAge(value: string) {
   return /^\d{1,3}$/.test(value) && Number(value) <= 130;
 }
 
-async function sendStartPrompt(from: string, message: string) {
+async function sendLanguagePrompt(from: string) {
   await sendWhatsAppButtons(
     from,
-    `${message}\n\nWe'll use this WhatsApp number, set the visit date to today, and book under General Medicine. Are you a new or returning patient?`,
+    '👋 Welcome! Choose your language to continue.\nआगे बढ़ने के लिए भाषा चुनें।\nઆગળ વધવા માટે તમારી ભાષા પસંદ કરો.',
+    languageButtons
+  );
+}
+
+async function sendPatientTypePrompt(
+  from: string,
+  language: BotLanguage,
+  invalid = false
+) {
+  const copy = botCopy[language];
+  await sendWhatsAppButtons(
+    from,
+    invalid ? copy.patientTypeInvalid : copy.patientTypeQuestion,
     [
-      { id: 'New Patient', title: 'New Patient' },
-      { id: 'Returning Patient', title: 'Returning Patient' },
+      { id: 'new_patient', title: copy.newPatient },
+      { id: 'returning_patient', title: copy.returningPatient },
     ]
+  );
+}
+
+async function sendDepartmentPrompt(
+  from: string,
+  language: BotLanguage,
+  invalid = false
+) {
+  const copy = botCopy[language];
+  await sendWhatsAppList(
+    from,
+    invalid ? copy.departmentInvalid : copy.departmentQuestion,
+    copy.departmentButton,
+    DEPARTMENTS.map(department => ({
+      id: department.id,
+      title: departmentLabels[language][department.id],
+    }))
+  );
+}
+
+async function sendSexPrompt(from: string, language: BotLanguage, invalid = false) {
+  const copy = botCopy[language];
+  await sendWhatsAppList(
+    from,
+    invalid ? copy.sexInvalid : copy.sexQuestion,
+    language === 'en' ? 'Select sex' : language === 'hi' ? 'लिंग चुनें' : 'લિંગ પસંદ કરો',
+    sexOptions.map(option => ({ id: option, title: sexLabels[language][option] }))
   );
 }
 
@@ -102,7 +356,7 @@ export async function POST(req: NextRequest) {
     if (!isValidPatientPhoneNumber(patientPhoneNumber)) {
       await sendWhatsAppText(
         from,
-        'We could not use this WhatsApp number as a clinic phone number. Please contact the clinic to book your visit.'
+        'We could not use this WhatsApp number to book. Please contact the clinic.\nइस नंबर से बुकिंग नहीं हो सकी। कृपया क्लिनिक से संपर्क करें।\nઆ નંબરથી બુકિંગ થઈ શકી નથી. કૃપા કરીને ક્લિનિકનો સંપર્ક કરો.'
       );
       return NextResponse.json({ status: 'invalid_sender_phone' });
     }
@@ -116,19 +370,22 @@ export async function POST(req: NextRequest) {
     if (!session) {
       session = await Session.create({
         phoneNumber: from,
-        step: 'ASK_PATIENT_TYPE',
+        step: 'ASK_LANGUAGE',
         data: {},
       });
-      await sendStartPrompt(from, "👋 Welcome! I'm the booking assistant.");
+      await sendLanguagePrompt(from);
       return NextResponse.json({ status: 'started' });
     }
 
     // Let a patient restart at any time
-    if (/^(restart|start over|hi|hello)$/i.test(userInput)) {
-      session.step = 'ASK_PATIENT_TYPE';
+    if (
+      session.step !== 'ASK_LANGUAGE' &&
+      /^(restart|start over|hi|hello)$/i.test(userInput)
+    ) {
+      session.step = 'ASK_LANGUAGE';
       session.data = {};
       await saveSession(session);
-      await sendStartPrompt(from, "Let's start again.");
+      await sendLanguagePrompt(from);
       return NextResponse.json({ status: 'restarted' });
     }
 
@@ -153,6 +410,8 @@ async function completeBooking(
   phoneNumber: string
 ) {
   const { data } = session;
+  const language = data.language ?? 'en';
+  const copy = botCopy[language];
   const patientName = data.patientName?.trim();
   const department = data.department ?? DEPARTMENTS[0].label;
   const preferredDate = data.preferredDate ?? getClinicDate();
@@ -165,10 +424,7 @@ async function completeBooking(
     !isValidVisitTime(data.preferredTime)
   ) {
     await Session.deleteOne({ phoneNumber: from });
-    await sendWhatsAppText(
-      from,
-      'Your booking session was incomplete. Reply "hi" to start again.'
-    );
+    await sendWhatsAppText(from, copy.incomplete);
     return;
   }
 
@@ -206,69 +462,84 @@ async function completeBooking(
   });
 
   await Session.deleteOne({ phoneNumber: from });
+  const departmentOption = DEPARTMENTS.find(item => item.label === appointment.department);
+  const localizedSex = appointment.sex
+    ? sexLabels[language][appointment.sex] ?? appointment.sex
+    : copy.notProvided;
 
   await sendWhatsAppText(
     from,
-    `✅ Booking confirmed!\n\n` +
-      `Patient: ${appointment.patientName}\n` +
-      `Age: ${appointment.age || 'Not provided'}\n` +
-      `Sex: ${appointment.sex}\n` +
-      `Department: ${appointment.department}\n` +
-      `Date: ${appointment.preferredDate}\n` +
-      `Time: ${appointment.preferredTime}\n` +
-      `Phone: ${appointment.phoneNumber}\n\n` +
-      `Our staff will assign a doctor and reach out if anything changes. Reply "restart" any time to book another appointment.`
+    `✅ ${copy.confirmed}\n\n` +
+      `${copy.patientLabel}: ${appointment.patientName}\n` +
+      `${copy.ageLabel}: ${appointment.age || copy.notProvided}\n` +
+      `${copy.sexLabel}: ${localizedSex}\n` +
+      `${copy.departmentLabel}: ${departmentOption ? departmentLabels[language][departmentOption.id] : appointment.department}\n` +
+      `${copy.dateLabel}: ${appointment.preferredDate}\n` +
+      `${copy.timeLabel}: ${appointment.preferredTime}\n` +
+      `${copy.phoneLabel}: ${appointment.phoneNumber}\n\n` +
+      copy.postBooking
   );
 }
 
 async function handleStep(from: string, input: string, session: ISession) {
   const step: BookingStep = session.step;
+  const language = session.data.language ?? 'en';
+  const copy = botCopy[language];
 
   switch (step) {
+    case 'ASK_LANGUAGE': {
+      const selectedLanguage = parseBotLanguage(input);
+      if (!selectedLanguage) {
+        await sendLanguagePrompt(from);
+        break;
+      }
+      session.data.language = selectedLanguage;
+      session.step = 'ASK_DATE';
+      await saveSession(session);
+      await sendWhatsAppText(from, botCopy[selectedLanguage].dateQuestion);
+      break;
+    }
+
     case 'ASK_PATIENT_TYPE': {
+      const normalizedInput = input.trim().toLocaleLowerCase();
       const patientType =
-        /^new(?: patient)?$/i.test(input)
+        normalizedInput === 'new_patient' ||
+        normalizedInput === 'new patient' ||
+        normalizedInput === copy.newPatient.toLocaleLowerCase()
           ? 'New Patient'
-          : /^returning(?: patient)?$/i.test(input)
+          : normalizedInput === 'returning_patient' ||
+              normalizedInput === 'returning patient' ||
+              normalizedInput === copy.returningPatient.toLocaleLowerCase()
             ? 'Returning Patient'
             : null;
       if (!isValidPatientType(patientType)) {
-        await sendWhatsAppButtons(
-          from,
-          'Please choose whether this is a new or returning patient.',
-          [
-            { id: 'New Patient', title: 'New Patient' },
-            { id: 'Returning Patient', title: 'Returning Patient' },
-          ]
-        );
+        await sendPatientTypePrompt(from, language, true);
         break;
       }
       session.data.patientType = patientType;
       session.step = 'ASK_NAME';
       await saveSession(session);
 
-      await sendWhatsAppText(from, "What's the patient's full name?");
+      await sendWhatsAppText(from, copy.nameQuestion);
       break;
     }
 
     case 'ASK_DEPARTMENT': {
-      const department = DEPARTMENTS.find(
-        item => item.id === input || item.label.toLowerCase() === input.toLowerCase()
+      const normalizedInput = input.trim().toLocaleLowerCase();
+      const department = DEPARTMENTS.find(item =>
+        item.id === input ||
+        item.label.toLocaleLowerCase() === normalizedInput ||
+        departmentLabels[language][item.id].toLocaleLowerCase() === normalizedInput
       );
       if (!department) {
-        await sendWhatsAppList(
-          from,
-          'Please choose a department from the list.',
-          'Choose department',
-          DEPARTMENTS.map(item => ({ id: item.id, title: item.label }))
-        );
+        await sendDepartmentPrompt(from, language, true);
         break;
       }
       session.data.department = department.label;
       session.step = 'ASK_NAME';
       await saveSession(session);
 
-      await sendWhatsAppText(from, "Great. What's the patient's full name?");
+      await sendWhatsAppText(from, copy.nameQuestion);
       break;
     }
 
@@ -277,7 +548,7 @@ async function handleStep(from: string, input: string, session: ISession) {
       if (!patientName || patientName.length > 120) {
         await sendWhatsAppText(
           from,
-          'Please enter the patient’s full name (up to 120 characters).'
+          copy.nameInvalid
         );
         break;
       }
@@ -287,7 +558,7 @@ async function handleStep(from: string, input: string, session: ISession) {
 
       await sendWhatsAppText(
         from,
-        'What is the patient’s age in years? Reply "skip" if you prefer not to provide it.'
+        copy.ageQuestion
       );
       break;
     }
@@ -297,7 +568,7 @@ async function handleStep(from: string, input: string, session: ISession) {
       if (!/^skip$/i.test(age) && !isValidPatientAge(age)) {
         await sendWhatsAppText(
           from,
-          'Please enter an age from 0 to 130, or reply "skip".'
+          copy.ageInvalid
         );
         break;
       }
@@ -305,26 +576,18 @@ async function handleStep(from: string, input: string, session: ISession) {
       session.step = 'ASK_SEX';
       await saveSession(session);
 
-      await sendWhatsAppList(
-        from,
-        'What is the patient’s sex?',
-        'Select sex',
-        sexOptions.map((option) => ({ id: option, title: option }))
-      );
+      await sendSexPrompt(from, language);
       break;
     }
 
     case 'ASK_SEX': {
-      const sex = sexOptions.find(
-        (option) => option.toLowerCase() === input.trim().toLowerCase()
+      const normalizedInput = input.trim().toLocaleLowerCase();
+      const sex = sexOptions.find(option =>
+        option.toLocaleLowerCase() === normalizedInput ||
+        sexLabels[language][option].toLocaleLowerCase() === normalizedInput
       );
       if (!sex) {
-        await sendWhatsAppList(
-          from,
-          'Please select one of the listed options for the patient’s sex.',
-          'Select sex',
-          sexOptions.map((option) => ({ id: option, title: option }))
-        );
+        await sendSexPrompt(from, language, true);
         break;
       }
       session.data.sex = sex;
@@ -333,7 +596,7 @@ async function handleStep(from: string, input: string, session: ISession) {
 
       await sendWhatsAppText(
         from,
-        'What visit time would you prefer? Enter 24-hour time as HH:mm (for example, 09:30).'
+        copy.preferredTimeQuestion
       );
       break;
     }
@@ -342,18 +605,14 @@ async function handleStep(from: string, input: string, session: ISession) {
       if (!isValidVisitDate(input)) {
         await sendWhatsAppText(
           from,
-          'Please enter a valid visit date in YYYY-MM-DD format (year-month-day).'
+          copy.dateInvalid
         );
         break;
       }
       session.data.preferredDate = input;
-      session.step = 'ASK_TIME';
+      session.step = 'ASK_PATIENT_TYPE';
       await saveSession(session);
-
-      await sendWhatsAppText(
-        from,
-        'What visit time would you prefer? Enter 24-hour time as HH:mm (for example, 09:30).'
-      );
+      await sendPatientTypePrompt(from, language);
       break;
     }
 
@@ -361,7 +620,7 @@ async function handleStep(from: string, input: string, session: ISession) {
       if (!isValidVisitTime(input)) {
         await sendWhatsAppText(
           from,
-          'Please enter a valid visit time in 24-hour HH:mm format (for example, 09:30).'
+          copy.timeInvalid
         );
         break;
       }
@@ -371,7 +630,7 @@ async function handleStep(from: string, input: string, session: ISession) {
 
       await sendWhatsAppText(
         from,
-        'Briefly describe the reason for the visit or any symptoms (or reply "skip").'
+        copy.symptomsQuestion
       );
       break;
     }
@@ -380,7 +639,7 @@ async function handleStep(from: string, input: string, session: ISession) {
       if (input.length > 1000) {
         await sendWhatsAppText(
           from,
-          'Please keep the visit reason or symptoms to 1,000 characters or fewer, or reply "skip".'
+          copy.symptomsInvalid
         );
         break;
       }
@@ -389,7 +648,7 @@ async function handleStep(from: string, input: string, session: ISession) {
       await saveSession(session);
       await sendWhatsAppText(
         from,
-        'What is the patient’s 10-digit mobile number? You may include +91; we will save it in the same 10-digit format as the clinic form.'
+        copy.phoneQuestion
       );
       break;
     }
@@ -399,7 +658,7 @@ async function handleStep(from: string, input: string, session: ISession) {
       if (!isValidPatientPhoneNumber(phoneNumber)) {
         await sendWhatsAppText(
           from,
-          'Please enter a valid 10-digit mobile number, optionally with the +91 country code.'
+          copy.phoneInvalid
         );
         break;
       }
@@ -410,10 +669,7 @@ async function handleStep(from: string, input: string, session: ISession) {
 
     case 'ASK_VISIT_TIME': {
       if (!isValidVisitTime(input)) {
-        await sendWhatsAppText(
-          from,
-          'Please enter a valid visit time in 24-hour HH:mm format (for example, 09:30).'
-        );
+        await sendWhatsAppText(from, copy.timeInvalid);
         break;
       }
       session.data.preferredTime = input;
@@ -427,7 +683,7 @@ async function handleStep(from: string, input: string, session: ISession) {
 
     default: {
       await Session.deleteOne({ phoneNumber: from });
-      await sendWhatsAppText(from, 'Reply "hi" to start a new booking.');
+      await sendWhatsAppText(from, copy.restartHint);
     }
   }
 }

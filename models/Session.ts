@@ -1,6 +1,9 @@
 import { Schema, models, model, Document } from 'mongoose';
 
+export type BotLanguage = 'en' | 'hi' | 'gu';
+
 export type BookingStep =
+  | 'ASK_LANGUAGE'
   | 'ASK_PATIENT_TYPE'
   | 'ASK_DEPARTMENT'
   | 'ASK_NAME'
@@ -13,6 +16,7 @@ export type BookingStep =
   | 'ASK_PHONE';
 
 export interface SessionData {
+  language?: BotLanguage;
   patientType?: string;
   department?: string;
   patientName?: string;
@@ -34,7 +38,7 @@ export interface ISession extends Document {
 const SessionSchema = new Schema<ISession>(
   {
     phoneNumber: { type: String, required: true, unique: true, index: true },
-    step: { type: String, required: true, default: 'ASK_PATIENT_TYPE' },
+    step: { type: String, required: true, default: 'ASK_LANGUAGE' },
     data: { type: Schema.Types.Mixed, default: {} },
   },
   { timestamps: true }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BadgeIndianRupee,
   CalendarDays,
@@ -153,7 +153,11 @@ function isMedicineCharge(value: unknown): value is MedicineCharge {
       medicine.lineTotal >= 0);
 }
 
-export default function BillingWorkspace() {
+export default function BillingWorkspace({
+  initialAppointmentId,
+}: {
+  initialAppointmentId?: string;
+}) {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [bills, setBills] = useState<BillRecord[]>([]);
   const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null);
@@ -181,66 +185,7 @@ export default function BillingWorkspace() {
   const [whatsAppSendSuccess, setWhatsAppSendSuccess] = useState('');
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadBillingData() {
-      try {
-        const [appointmentResponse, billResponse] = await Promise.all([
-          fetch('/api/appointments', { cache: 'no-store' }),
-          fetch('/api/bills', { cache: 'no-store' }),
-        ]);
-        const [appointmentResult, billResult]: [unknown, unknown] = await Promise.all([
-          appointmentResponse.json(),
-          billResponse.json(),
-        ]);
-        if (!appointmentResponse.ok) {
-          throw new Error(errorMessage(appointmentResult, 'Could not load completed visits.'));
-        }
-        if (!billResponse.ok) {
-          throw new Error(errorMessage(billResult, 'Could not load issued bills.'));
-        }
-        if (!Array.isArray(appointmentResult) || !appointmentResult.every(isAppointment)) {
-          throw new Error('Received an invalid appointments response.');
-        }
-        if (!Array.isArray(billResult) || !billResult.every(isBill)) {
-          throw new Error('Received an invalid bills response.');
-        }
-        if (!cancelled) {
-          setAppointments(appointmentResult);
-          setBills(billResult);
-          setError('');
-        }
-      } catch (loadError) {
-        if (!cancelled) {
-          setError(loadError instanceof Error ? loadError.message : 'Could not load billing data.');
-        }
-      } finally {
-        if (!cancelled) setIsLoading(false);
-      }
-    }
-
-    void loadBillingData();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const billedAppointmentIds = useMemo(
-    () => new Set(bills.map(bill => bill.appointmentId)),
-    [bills]
-  );
-  const billableAppointments = appointments.filter(appointment =>
-    appointment.status === 'Completed' && !billedAppointmentIds.has(appointment._id)
-  );
-  const filteredAppointments = billableAppointments.filter(appointment => {
-    const query = search.trim().toLowerCase();
-    return appointment.patientName.toLowerCase().includes(query) ||
-      appointment.phoneNumber.toLowerCase().includes(query) ||
-      appointment.patientCode.toLowerCase().includes(query);
-  });
-
-  async function prepareBill(appointment: Appointment) {
+  const prepareBill = useCallback(async (appointment: Appointment) => {
     const requestId = ++medicineChargeRequestId.current;
     setSelectedAppointment(appointment);
     setSelectedBill(null);
@@ -277,7 +222,86 @@ export default function BillingWorkspace() {
     } finally {
       if (requestId === medicineChargeRequestId.current) setIsLoadingMedicineSubtotal(false);
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadBillingData() {
+      try {
+        const [appointmentResponse, billResponse] = await Promise.all([
+          fetch('/api/appointments', { cache: 'no-store' }),
+          fetch('/api/bills', { cache: 'no-store' }),
+        ]);
+        const [appointmentResult, billResult]: [unknown, unknown] = await Promise.all([
+          appointmentResponse.json(),
+          billResponse.json(),
+        ]);
+        if (!appointmentResponse.ok) {
+          throw new Error(errorMessage(appointmentResult, 'Could not load completed visits.'));
+        }
+        if (!billResponse.ok) {
+          throw new Error(errorMessage(billResult, 'Could not load issued bills.'));
+        }
+        if (!Array.isArray(appointmentResult) || !appointmentResult.every(isAppointment)) {
+          throw new Error('Received an invalid appointments response.');
+        }
+        if (!Array.isArray(billResult) || !billResult.every(isBill)) {
+          throw new Error('Received an invalid bills response.');
+        }
+        if (!cancelled) {
+          setAppointments(appointmentResult);
+          setBills(billResult);
+          setError('');
+          if (initialAppointmentId) {
+            const existingBill = billResult.find(
+              bill => bill.appointmentId === initialAppointmentId
+            );
+            if (existingBill) {
+              setSelectedAppointment(null);
+              setSelectedBill(existingBill);
+            } else {
+              const appointment = appointmentResult.find(
+                item => item._id === initialAppointmentId
+              );
+              if (!appointment) {
+                setError('This appointment is not available for billing.');
+              } else if (appointment.status !== 'Completed') {
+                setError('Mark this appointment as completed before preparing its bill.');
+              } else {
+                void prepareBill(appointment);
+              }
+            }
+          }
+        }
+      } catch (loadError) {
+        if (!cancelled) {
+          setError(loadError instanceof Error ? loadError.message : 'Could not load billing data.');
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    }
+
+    void loadBillingData();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialAppointmentId, prepareBill]);
+
+  const billedAppointmentIds = useMemo(
+    () => new Set(bills.map(bill => bill.appointmentId)),
+    [bills]
+  );
+  const billableAppointments = appointments.filter(appointment =>
+    appointment.status === 'Completed' && !billedAppointmentIds.has(appointment._id)
+  );
+  const filteredAppointments = billableAppointments.filter(appointment => {
+    const query = search.trim().toLowerCase();
+    return appointment.patientName.toLowerCase().includes(query) ||
+      appointment.phoneNumber.toLowerCase().includes(query) ||
+      appointment.patientCode.toLowerCase().includes(query);
+  });
 
   async function issueBill(): Promise<boolean> {
     if (!selectedAppointment) return false;
@@ -709,9 +733,7 @@ export default function BillingWorkspace() {
         throw new Error('Received an invalid WhatsApp delivery response.');
       }
 
-      setWhatsAppSendSuccess(
-        `Invoice ${bill.invoiceNumber} was sent to +91 ${recipient}.`
-      );
+      setWhatsAppSendSuccess(`WhatsApp accepted the bill PDF for delivery to +91 ${recipient}.`);
       setIsConfirmingWhatsAppSend(false);
     } catch (sendError) {
       setWhatsAppSendError(
@@ -989,8 +1011,8 @@ export default function BillingWorkspace() {
                       setIsConfirmingWhatsAppSend(true);
                     }}
                     className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2"
-                    aria-label={`Send bill ${activeBill.invoiceNumber} through WhatsApp`}
-                    title="Send bill through WhatsApp"
+                    aria-label={`Open WhatsApp to send bill ${activeBill.invoiceNumber}`}
+                    title="Open WhatsApp to send bill"
                   >
                     <MessageCircle className="h-4 w-4" />
                     WhatsApp
@@ -1282,10 +1304,10 @@ export default function BillingWorkspace() {
               </span>
               <div className="min-w-0 flex-1">
                 <h2 id="confirm-whatsapp-bill-title" className="text-lg font-semibold text-slate-900">
-                  Send bill through WhatsApp?
+                  Send bill PDF through WhatsApp?
                 </h2>
                 <p id="confirm-whatsapp-bill-description" className="mt-1 text-sm leading-6 text-slate-600">
-                  Review the invoice and recipient. The issued bill and its saved patient phone number will not be changed.
+                  The PDF will be sent to the selected recipient from the clinic&apos;s WhatsApp Business account, with no text message or caption.
                 </p>
               </div>
               <button
@@ -1398,7 +1420,7 @@ export default function BillingWorkspace() {
                 {isSendingWhatsApp
                   ? <Loader2 className="h-4 w-4 animate-spin" />
                   : <MessageCircle className="h-4 w-4" />}
-                {isSendingWhatsApp ? 'Sending bill...' : 'Confirm and send PDF'}
+                {isSendingWhatsApp ? 'Sending PDF...' : 'Send PDF on WhatsApp'}
               </button>
             </footer>
           </section>

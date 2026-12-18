@@ -130,7 +130,51 @@ export default function PatientQueue({
     : !!queue?.nextPatient;
 
   return (
-    <div className="relative z-30 inline-flex shrink-0">
+    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5">
+      {(queue?.attendingPatient || queue?.waitingPatient ||
+        (role === 'receptionist' && queue?.nextPatient) || error) && (
+        <div className="flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-2">
+          {role === 'doctor' && queue?.attendingPatient && (
+            <div role="status" className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-left shadow-sm">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <div>
+                <p className="text-xs font-semibold text-amber-900">Consultation in progress</p>
+                <p className="mt-0.5 text-xs leading-5 text-amber-800">
+                  Complete or cancel {queue.attendingPatient.patientName}&apos;s visit before calling the next patient.
+                </p>
+              </div>
+            </div>
+          )}
+          {role === 'doctor' && queue?.waitingPatient && !queue.attendingPatient && (
+            <div role="status" className="flex items-start gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-left shadow-sm">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" />
+              <div>
+                <p className="text-xs font-semibold text-indigo-900">Waiting for reception</p>
+                <p className="mt-0.5 text-xs leading-5 text-indigo-800">
+                  {queue.waitingPatient.patientName} is at reception. Ask the receptionist to select Send next to add them to your queue.
+                </p>
+              </div>
+            </div>
+          )}
+          {role === 'receptionist' && queue?.nextPatient && (
+            <div role="status" className="flex items-start gap-2.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2.5 text-left shadow-sm">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
+              <div>
+                <p className="text-xs font-semibold text-sky-900">Doctor requested a patient</p>
+                <p className="mt-0.5 text-xs leading-5 text-sky-800">
+                  Send {queue.nextPatient.patientName} to the doctor dashboard.
+                </p>
+              </div>
+            </div>
+          )}
+          {error && (
+            <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-left shadow-sm">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+              <p className="text-xs leading-5 text-rose-800">{error}</p>
+            </div>
+          )}
+        </div>
+      )}
       <button
         type="button"
         disabled={isLoading || isUpdating || !canAdvance}
@@ -155,50 +199,6 @@ export default function PatientQueue({
           {waitingCount}
         </span>
       </button>
-      {(queue?.attendingPatient || queue?.waitingPatient ||
-        (role === 'receptionist' && queue?.nextPatient) || error) && (
-        <div className="absolute right-0 top-full z-50 mt-2 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-2">
-          {role === 'doctor' && queue?.attendingPatient && (
-            <div role="status" className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-left shadow-lg shadow-slate-900/10">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-              <div>
-                <p className="text-xs font-semibold text-amber-900">Consultation in progress</p>
-                <p className="mt-0.5 text-xs leading-5 text-amber-800">
-                  Complete or cancel {queue.attendingPatient.patientName}&apos;s visit before calling the next patient.
-                </p>
-              </div>
-            </div>
-          )}
-          {role === 'doctor' && queue?.waitingPatient && !queue.attendingPatient && (
-            <div role="status" className="flex items-start gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-3 text-left shadow-lg shadow-slate-900/10">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" />
-              <div>
-                <p className="text-xs font-semibold text-indigo-900">Waiting for reception</p>
-                <p className="mt-0.5 text-xs leading-5 text-indigo-800">
-                  Reception needs to send {queue.waitingPatient.patientName} to the doctor dashboard.
-                </p>
-              </div>
-            </div>
-          )}
-          {role === 'receptionist' && queue?.nextPatient && (
-            <div role="status" className="flex items-start gap-2.5 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-3 text-left shadow-lg shadow-slate-900/10">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
-              <div>
-                <p className="text-xs font-semibold text-sky-900">Doctor requested a patient</p>
-                <p className="mt-0.5 text-xs leading-5 text-sky-800">
-                  Send {queue.nextPatient.patientName} to the doctor dashboard.
-                </p>
-              </div>
-            </div>
-          )}
-          {error && (
-            <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-left shadow-lg shadow-slate-900/10">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-              <p className="text-xs leading-5 text-rose-800">{error}</p>
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }

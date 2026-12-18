@@ -9,6 +9,7 @@ const GRAPH_URL = PHONE_NUMBER_ID
 
 export type WhatsAppApiErrorKind =
   | 'not_configured'
+  | 'authentication'
   | 'recipient_unavailable'
   | 'conversation_window'
   | 'api_version'
@@ -48,13 +49,15 @@ async function readWhatsAppResponse(response: Response): Promise<unknown> {
   }
 
   const kind: WhatsAppApiErrorKind =
-    code === 131026 || code === 131030
+    code === 190
+      ? 'authentication'
+      : code === 131026 || code === 131030
       ? 'recipient_unavailable'
       : code === 131047
         ? 'conversation_window'
         : code === 2635
           ? 'api_version'
-        : 'provider';
+          : 'provider';
   console.error('WhatsApp API error:', { status: response.status, code });
   throw new WhatsAppApiError(kind, response.status, code);
 }
@@ -83,8 +86,7 @@ async function post(body: Record<string, unknown>) {
 export async function sendWhatsAppDocument(
   to: string,
   filename: string,
-  document: Blob,
-  caption: string
+  document: Blob
 ) {
   if (!WHATSAPP_TOKEN || !PHONE_NUMBER_ID || !GRAPH_URL) {
     throw new WhatsAppApiError('not_configured');
@@ -126,7 +128,6 @@ export async function sendWhatsAppDocument(
       document: {
         id: mediaResult.id,
         filename,
-        caption,
       },
     }),
   });

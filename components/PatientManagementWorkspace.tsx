@@ -14,7 +14,7 @@ import { normalizePatientPhoneNumber } from '@/lib/patient-intake';
 import {
   Filter, CheckCircle, Clock, ChevronDown, ChevronLeft, ChevronRight, Search, Loader2, Plus, X, Trash2,
   AlertTriangle, Pencil, Users, Eye, Pill, CalendarDays,
-  PhoneCall,
+  PhoneCall, ReceiptText,
 } from 'lucide-react';
 import { DEPARTMENTS, SERVICE_CATALOG, getServiceByDepartment } from '@/lib/departments';
 
@@ -277,6 +277,7 @@ interface PatientAppointmentRowsProps {
   updatingPatientId: string | null;
   deletingPatientId: string | null;
   showProcessingStatus?: boolean;
+  showBillingAction?: boolean;
   deleteAction?: 'appointment' | 'patient';
   onUpdateProcessingStatus: (patientId: string, status: 'pending' | 'attended') => void;
   onOpenMedicineManager: (patient: Patient) => void;
@@ -288,6 +289,7 @@ function PatientAppointmentRows({
   updatingPatientId,
   deletingPatientId,
   showProcessingStatus = true,
+  showBillingAction = false,
   deleteAction = 'appointment',
   onUpdateProcessingStatus,
   onOpenMedicineManager,
@@ -355,6 +357,26 @@ function PatientAppointmentRows({
           </td>}
           <td className="px-4 py-3 text-center">
             <div className="inline-flex items-center gap-1">
+              {showBillingAction && (p.status === 'attended' ? (
+                <Link
+                  href={`/billing?appointmentId=${encodeURIComponent(p.id)}`}
+                  aria-label={`Prepare bill for ${p.name}`}
+                  title="Prepare bill"
+                  className="group relative inline-flex items-center justify-center rounded-lg p-2 text-slate-400 transition hover:bg-emerald-50 hover:text-emerald-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                >
+                  <ReceiptText className="h-4 w-4" />
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  aria-label={`Billing available after ${p.name}'s appointment is completed`}
+                  title="Available after appointment completion"
+                  disabled
+                  className="inline-flex items-center justify-center rounded-lg p-2 text-slate-300"
+                >
+                  <ReceiptText className="h-4 w-4" />
+                </button>
+              ))}
               <Link href={`/patients/${encodeURIComponent(p.id)}`}
                 aria-label={`View ${p.name} details`}
                 className="group relative inline-flex items-center justify-center rounded-lg p-2 text-slate-400 transition hover:bg-indigo-50 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
@@ -1580,6 +1602,7 @@ export default function PatientManagementPage({
                   patients={selectedDayPatients}
                   updatingPatientId={updatingPatientId}
                   deletingPatientId={deletingPatientId}
+                  showBillingAction
                   onUpdateProcessingStatus={updateProcessingStatus}
                   onOpenMedicineManager={openMedicineManager}
                   onRequestDelete={(patient, action) => {

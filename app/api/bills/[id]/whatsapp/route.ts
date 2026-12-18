@@ -60,17 +60,11 @@ export async function POST(
     }
 
     const filename = `bill-${bill.invoiceNumber.replace(/[^A-Za-z0-9._-]/g, '-')}.pdf`;
-    const caption =
-      `Savani Clinic bill ${bill.invoiceNumber}. ` +
-      `Total: INR ${bill.amount.toFixed(2)}; ` +
-      `Paid: INR ${(bill.paidAmount ?? 0).toFixed(2)}; ` +
-      `Due: INR ${(bill.dueAmount ?? 0).toFixed(2)}.`;
 
     await sendWhatsAppDocument(
       `91${phoneNumber}`,
       filename,
-      new Blob([fileBytes], { type: 'application/pdf' }),
-      caption
+      new Blob([fileBytes], { type: 'application/pdf' })
     );
 
     return NextResponse.json({ status: 'sent' });
@@ -84,6 +78,12 @@ export async function POST(
       if (error.kind === 'not_configured') {
         return NextResponse.json(
           { error: 'WhatsApp sending is temporarily unavailable. Please try again later.' },
+          { status: 503 }
+        );
+      }
+      if (error.kind === 'authentication') {
+        return NextResponse.json(
+          { error: 'WhatsApp authentication failed. Ask the administrator to replace WHATSAPP_TOKEN with a valid WhatsApp Cloud API access token, then try again.' },
           { status: 503 }
         );
       }
