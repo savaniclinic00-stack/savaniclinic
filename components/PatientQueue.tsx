@@ -57,10 +57,24 @@ export default function PatientQueue({
   const [error, setError] = useState('');
   const lastAttendingPatientId = useRef<string | null>(null);
   const hasLoadedQueue = useRef(false);
+  const activeQueueRequest = useRef<AbortController | null>(null);
 
   const loadQueue = useCallback(async () => {
+    if (activeQueueRequest.current) return;
+
+    const controller = new AbortController();
+    activeQueueRequest.current = controller;
+    let timedOut = false;
+    const requestTimeout = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 15000);
+
     try {
-      const response = await fetch('/api/appointments/queue', { cache: 'no-store' });
+      const response = await fetch('/api/appointments/queue', {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
       const result: unknown = await response.json();
       if (!response.ok) throw new Error(getErrorMessage(result, 'Could not load the patient queue.'));
       if (!isQueueSnapshot(result)) throw new Error('Received an invalid patient queue response.');
@@ -79,9 +93,19 @@ export default function PatientQueue({
       setQueue(result);
       setError('');
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Could not load the patient queue.');
+      if (controller.signal.aborted && !timedOut) return;
+      setError(timedOut
+        ? 'Loading the patient queue timed out. Retrying shortly.'
+        : loadError instanceof Error
+          ? loadError.message
+          : 'Could not load the patient queue.'
+      );
     } finally {
-      setIsLoading(false);
+      window.clearTimeout(requestTimeout);
+      if (activeQueueRequest.current === controller) {
+        activeQueueRequest.current = null;
+        setIsLoading(false);
+      }
     }
   }, [onPatientReleased, role]);
 
@@ -97,6 +121,8 @@ export default function PatientQueue({
       window.clearTimeout(initialLoadId);
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', refreshVisibleQueue);
+      activeQueueRequest.current?.abort();
+      activeQueueRequest.current = null;
     };
   }, [loadQueue]);
 

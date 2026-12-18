@@ -107,6 +107,8 @@ const AppointmentSchema = new Schema<IAppointment>(
 
 AppointmentSchema.index({ status: 1, preferredDate: 1 });
 AppointmentSchema.index({ autoCancelledAt: 1 }, { sparse: true });
+AppointmentSchema.index({ appointmentDeletedAt: 1, createdAt: -1 });
+AppointmentSchema.index({ queueStatus: 1, createdAt: 1 });
 
 AppointmentSchema.index(
   { queueStatus: 1 },
