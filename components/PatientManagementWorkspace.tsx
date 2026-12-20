@@ -1,8 +1,9 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { FormEvent, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { AuthContext } from '@/components/AuthContext';
 import PatientRegistrationForm, { type PatientRegistrationData } from '@/components/PatientRegistrationForm';
 import PatientQueue from '@/components/PatientQueue';
 import PatientPhotoViewer from '@/components/PatientPhotoViewer';
@@ -138,6 +139,13 @@ interface MedicineFormData {
   frequency: string;
   duration: string;
   instructions: string;
+}
+
+const appointmentResultsCache = new Map<string, Patient[]>();
+const receptionistRegistrationsCache = new Map<string, ReceptionistAddedPatient[]>();
+
+function readClientCache<T>(cache: Map<string, T>, key: string | null) {
+  return typeof window !== 'undefined' && key ? cache.get(key) : undefined;
 }
 
 const categories = ['All', ...DEPARTMENTS.map(department => department.label)];
@@ -421,10 +429,16 @@ export default function PatientManagementPage({
 }: {
   view: 'appointments' | 'patients';
 }) {
+  const user = useContext(AuthContext);
+  const cacheKey = user ? `${user.role}:${user.username}:${view}` : null;
+  const receptionistCacheKey = user && view === 'appointments'
+    ? `${user.role}:${user.username}:${getLocalDate()}`
+    : null;
   const [activeCategory, setActiveCategory] = useState('All');
   const [patients, setPatients] = useState<Patient[]>([]);
   const [receptionistAddedPatients, setReceptionistAddedPatients] = useState<ReceptionistAddedPatient[]>([]);
-  const [isLoadingReceptionistAddedPatients, setIsLoadingReceptionistAddedPatients] = useState(false);
+  const [isClientCacheReady, setIsClientCacheReady] = useState(false);
+  const [isLoadingReceptionistAddedPatients, setIsLoadingReceptionistAddedPatients] = useState(true);
   const [receptionistAddedPatientsError, setReceptionistAddedPatientsError] = useState('');
   const [requestingPatientId, setRequestingPatientId] = useState<string | null>(null);
   const [callPatientError, setCallPatientError] = useState('');
@@ -470,6 +484,40 @@ export default function PatientManagementPage({
   }, []);
 
   useEffect(() => {
+    const cachedPatients = readClientCache(appointmentResultsCache, cacheKey);
+    const cachedReceptionistRegistrations = readClientCache(
+      receptionistRegistrationsCache,
+      receptionistCacheKey
+    );
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      if (cachedPatients !== undefined) {
+        setPatients(cachedPatients);
+        setIsLoading(false);
+      }
+      if (cachedReceptionistRegistrations !== undefined) {
+        setReceptionistAddedPatients(cachedReceptionistRegistrations);
+        setIsLoadingReceptionistAddedPatients(false);
+      }
+      setIsClientCacheReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [cacheKey, receptionistCacheKey]);
+
+  useEffect(() => {
+    if (isClientCacheReady && cacheKey) appointmentResultsCache.set(cacheKey, patients);
+  }, [cacheKey, isClientCacheReady, patients]);
+
+  useEffect(() => {
+    if (isClientCacheReady && receptionistCacheKey) {
+      receptionistRegistrationsCache.set(receptionistCacheKey, receptionistAddedPatients);
+    }
+  }, [isClientCacheReady, receptionistCacheKey, receptionistAddedPatients]);
+
+  useEffect(() => {
     if (!showDatePicker) return;
 
     const handlePointerDown = (event: PointerEvent) => {
@@ -505,8 +553,12 @@ export default function PatientManagementPage({
     async function loadPatients() {
       controller = new AbortController();
       let shouldRetry = false;
+      let timedOut = false;
       try {
-        requestTimeout = window.setTimeout(() => controller?.abort(), 15000);
+        requestTimeout = window.setTimeout(() => {
+          timedOut = true;
+          controller?.abort();
+        }, 15000);
         const appointmentsUrl = view === 'patients'
           ? '/api/appointments?includeArchived=true'
           : '/api/appointments';
@@ -528,11 +580,13 @@ export default function PatientManagementPage({
         }
         consecutiveFailures = 0;
       } catch (err) {
-        if (cancelled || (err instanceof DOMException && err.name === 'AbortError')) return;
+        if (cancelled || (err instanceof DOMException && err.name === 'AbortError' && !timedOut)) return;
         consecutiveFailures += 1;
         shouldRetry = true;
         setError(
-          err instanceof TypeError
+          timedOut
+            ? 'Loading appointments timed out. Retrying...'
+            : err instanceof TypeError
             ? 'Could not reach the clinic server. Check that the app is running and your connection is available.'
             : err instanceof Error
               ? err.message
@@ -575,7 +629,11 @@ export default function PatientManagementPage({
         receptionistAddedUntil: end.toISOString(),
       });
 
-      setIsLoadingReceptionistAddedPatients(true);
+      let timedOut = false;
+      const requestTimeout = window.setTimeout(() => {
+        timedOut = true;
+        requestController.abort();
+      }, 15000);
       try {
         const response = await fetchWithAuthRefresh(`/api/appointments?${params}`, {
           cache: 'no-store',
@@ -596,13 +654,22 @@ export default function PatientManagementPage({
           setReceptionistAddedPatientsError('');
         }
       } catch (loadError) {
-        if (!active || (loadError instanceof DOMException && loadError.name === 'AbortError')) return;
+        if (!active || (
+          loadError instanceof DOMException &&
+          loadError.name === 'AbortError' &&
+          !timedOut
+        )) return;
         console.error(loadError);
         setReceptionistAddedPatientsError(
-          loadError instanceof Error ? loadError.message : 'Could not load receptionist registrations.'
+          timedOut
+            ? 'Loading today’s registrations timed out. They will be retried shortly.'
+            : loadError instanceof Error
+              ? loadError.message
+              : 'Could not load receptionist registrations.'
         );
       } finally {
-        if (active && !requestController.signal.aborted) {
+        window.clearTimeout(requestTimeout);
+        if (active && controller === requestController) {
           setIsLoadingReceptionistAddedPatients(false);
         }
       }
