@@ -1,5 +1,5 @@
 import { Document, model, models, Schema, Types } from 'mongoose';
-import type { BillMedicine, BillPatient } from '@/lib/billing';
+import type { BillMedicine, BillPatient, BillPayment } from '@/lib/billing';
 
 export interface IBill extends Document {
   appointmentId: Types.ObjectId;
@@ -11,6 +11,7 @@ export interface IBill extends Document {
   consultationDiscountAmount: number;
   paidAmount: number;
   dueAmount: number;
+  paymentHistory: BillPayment[];
   issuedBy: string;
   patient: BillPatient;
   medicines: BillMedicine[];
@@ -62,6 +63,14 @@ const BillMedicineSchema = new Schema<BillMedicine>(
   { _id: false }
 );
 
+const BillPaymentSchema = new Schema<BillPayment>(
+  {
+    amount: { type: Number, required: true, min: 0 },
+    receivedAt: { type: Date, required: true },
+  },
+  { _id: false }
+);
+
 const BillSchema = new Schema<IBill>(
   {
     appointmentId: {
@@ -79,6 +88,7 @@ const BillSchema = new Schema<IBill>(
     consultationDiscountAmount: { type: Number, min: 0, default: 0 },
     paidAmount: { type: Number, min: 0, default: 0 },
     dueAmount: { type: Number, min: 0, default: 0 },
+    paymentHistory: { type: [BillPaymentSchema], default: [] },
     issuedBy: { type: String, required: true },
     patient: { type: BillPatientSchema, required: true },
     medicines: { type: [BillMedicineSchema], default: [] },

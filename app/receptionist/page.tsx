@@ -457,47 +457,6 @@ export default function ReceptionistDashboard() {
             <div className="divide-y divide-slate-100">
               {selectedDayAppointments.map(appointment => (
                 <div key={appointment._id} className="flex items-center gap-2 px-3 py-3.5 transition hover:bg-slate-50 sm:gap-3 sm:px-5">
-                  {appointment.bookingSource === 'WhatsApp' && (
-                    <button
-                      type="button"
-                      disabled={
-                        appointment.queueStatus !== 'reception' ||
-                        appointment.status !== 'Confirmed' ||
-                        !!sendingAppointmentId
-                      }
-                      onClick={() => void sendWhatsAppAppointmentToDoctor(appointment)}
-                      title={
-                        appointment.queueStatus === 'attending'
-                          ? 'Patient is with the doctor'
-                          : appointment.queueStatus === 'waiting'
-                            ? 'The doctor has already requested this patient'
-                            : appointment.queueStatus === 'reception'
-                              ? 'Send this patient to the doctor'
-                              : 'This appointment is not waiting at reception'
-                      }
-                      aria-label={`Send ${appointment.patientName} to the doctor`}
-                      className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-2.5 text-sky-700 shadow-sm transition hover:bg-sky-100 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 sm:px-3"
-                    >
-                      {sendingAppointmentId === appointment._id
-                        ? <Loader2 className="h-4 w-4 animate-spin" />
-                        : <Send className="h-4 w-4" />}
-                      <span className="hidden text-xs font-semibold sm:inline">
-                        {sendingAppointmentId === appointment._id
-                          ? 'Sending'
-                          : appointment.queueStatus === 'attending'
-                            ? 'With doctor'
-                            : appointment.queueStatus === 'waiting'
-                              ? 'Requested'
-                              : appointment.queueStatus === 'reception'
-                                ? 'Send'
-                                : appointment.status === 'Cancelled'
-                                  ? 'Cancelled'
-                                  : appointment.status === 'Completed'
-                                    ? 'Completed'
-                                    : 'Sent'}
-                      </span>
-                    </button>
-                  )}
                   <PatientPhotoViewer
                     patientId={appointment._id}
                     patientName={appointment.patientName}
@@ -547,6 +506,47 @@ export default function ReceptionistDashboard() {
                       </span>
                     </div>
                   </Link>
+                  {appointment.bookingSource === 'WhatsApp' && (
+                    <button
+                      type="button"
+                      disabled={
+                        appointment.queueStatus !== 'reception' ||
+                        appointment.status !== 'Confirmed' ||
+                        !!sendingAppointmentId
+                      }
+                      onClick={() => void sendWhatsAppAppointmentToDoctor(appointment)}
+                      title={
+                        appointment.queueStatus === 'attending'
+                          ? 'Patient is with the doctor'
+                          : appointment.queueStatus === 'waiting'
+                            ? 'The doctor has already requested this patient'
+                            : appointment.queueStatus === 'reception'
+                              ? 'Send this patient to the doctor'
+                              : 'This appointment is not waiting at reception'
+                      }
+                      aria-label={`Send ${appointment.patientName} to the doctor`}
+                      className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-2.5 text-sky-700 shadow-sm transition hover:bg-sky-100 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 sm:px-3"
+                    >
+                      {sendingAppointmentId === appointment._id
+                        ? <Loader2 className="h-4 w-4 animate-spin" />
+                        : <Send className="h-4 w-4" />}
+                      <span className="hidden text-xs font-semibold sm:inline">
+                        {sendingAppointmentId === appointment._id
+                          ? 'Sending'
+                          : appointment.queueStatus === 'attending'
+                            ? 'With doctor'
+                            : appointment.queueStatus === 'waiting'
+                              ? 'Requested'
+                              : appointment.queueStatus === 'reception'
+                                ? 'Send'
+                                : appointment.status === 'Cancelled'
+                                  ? 'Cancelled'
+                                  : appointment.status === 'Completed'
+                                    ? 'Completed'
+                                    : 'Sent'}
+                      </span>
+                    </button>
+                  )}
                   <div className="flex shrink-0 items-center gap-1">
                     <EditPatientButton
                       patientId={appointment._id}

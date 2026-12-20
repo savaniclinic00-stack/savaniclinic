@@ -43,9 +43,17 @@ export async function PATCH(
 
     const nextDue = Number((currentDue - body.paymentAmount).toFixed(2));
     const nextPaid = Number(((currentBill.paidAmount ?? 0) + body.paymentAmount).toFixed(2));
+    const paymentHistory = currentBill.paymentHistory?.length
+      ? [...currentBill.paymentHistory, { amount: body.paymentAmount, receivedAt: new Date() }]
+      : [
+          ...((currentBill.paidAmount ?? 0) > 0
+            ? [{ amount: currentBill.paidAmount, receivedAt: currentBill.issuedAt }]
+            : []),
+          { amount: body.paymentAmount, receivedAt: new Date() },
+        ];
     const updatedBill = await Bill.findOneAndUpdate(
       { _id: currentBill._id, dueAmount: currentDue },
-      { $set: { paidAmount: nextPaid, dueAmount: nextDue } },
+      { $set: { paidAmount: nextPaid, dueAmount: nextDue, paymentHistory } },
       { returnDocument: 'after', runValidators: true }
     ).lean();
     if (!updatedBill) {

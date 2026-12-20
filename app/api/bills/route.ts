@@ -126,6 +126,7 @@ export async function POST(req: NextRequest) {
       consultationDiscountAmount,
       paidAmount,
       dueAmount,
+      paymentHistory: paidAmount > 0 ? [{ amount: paidAmount, receivedAt: issuedAt }] : [],
       issuedBy: auth.user.username,
       patient: {
         patientName: appointment.patientName,

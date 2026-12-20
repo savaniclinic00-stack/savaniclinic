@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import Sidebar from '@/components/Sidebar';
@@ -24,8 +24,6 @@ function keepUser(current: SessionUser | null, next: SessionUser | null) {
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const routerRef = useRef(router);
-  routerRef.current = router;
   const initialSession = readClientSession();
   const [user, setUser] = useState<SessionUser | null>(initialSession?.user ?? null);
   const [hasCheckedSession, setHasCheckedSession] = useState(Boolean(initialSession?.user));
@@ -55,7 +53,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       .then(session => {
         if (!active) return;
         if (!session.user) {
-          routerRef.current.replace('/login');
+          router.replace('/login');
           return;
         }
         setUser(current => keepUser(current, session.user));
@@ -71,13 +69,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [isLoginPage]);
+  }, [isLoginPage, router]);
 
   useEffect(() => {
     if (isLoginPage || role !== 'receptionist') return;
     if (pathname === '/receptionist' || pathname.startsWith('/receptionist/')) return;
-    routerRef.current.replace('/receptionist');
-  }, [isLoginPage, pathname, role]);
+    router.replace('/receptionist');
+  }, [isLoginPage, pathname, role, router]);
 
   useEffect(() => {
     if (!username || isLoginPage) return;
@@ -91,7 +89,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         if (!active) return;
         if (!renewed) {
           clearClientSession();
-          routerRef.current.replace('/login');
+          router.replace('/login');
         }
       } catch (error) {
         if (active) {
@@ -111,7 +109,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [isLoginPage, username]);
+  }, [isLoginPage, router, username]);
 
   if (pathname === '/login') {
     return <>{children}</>;

@@ -38,6 +38,11 @@ export interface BillMedicine {
   instructions: string;
 }
 
+export interface BillPayment {
+  amount: number;
+  receivedAt: Date;
+}
+
 export interface BillRecord {
   _id: string;
   appointmentId: string;

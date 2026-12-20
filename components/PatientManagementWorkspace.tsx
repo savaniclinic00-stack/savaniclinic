@@ -8,7 +8,10 @@ import PatientQueue from '@/components/PatientQueue';
 import PatientPhotoViewer from '@/components/PatientPhotoViewer';
 import MedicineInventorySearch from '@/components/MedicineInventorySearch';
 import MedicineSourceSelect from '@/components/MedicineSourceSelect';
-import { calculateQuantityToDispense } from '@/lib/medicine-prescription';
+import {
+  calculateQuantityToDispense,
+  formatPrescriptionSchedule,
+} from '@/lib/medicine-prescription';
 import { fetchWithAuthRefresh } from '@/lib/client-session';
 import { normalizePatientPhoneNumber } from '@/lib/patient-intake';
 import {
@@ -1308,8 +1311,7 @@ export default function PatientManagementPage({
                                       : 'Other · not billed'}
                                   </p>
                                   <p className="mt-1 text-sm text-slate-600">
-                                    {medicine.dosage} <span className="text-slate-300">·</span> {medicine.frequency}
-                                    <span className="text-slate-300"> · </span>{medicine.duration}
+                                    {formatPrescriptionSchedule(medicine.dosage, medicine.frequency, medicine.duration)}
                                   </p>
                                   {medicine.instructions && (
                                     <p className="mt-2 whitespace-pre-wrap text-sm leading-5 text-slate-500">
@@ -1354,8 +1356,7 @@ export default function PatientManagementPage({
                                     {medicine.visitDate || 'Previous visit'}{medicine.department ? ` · ${medicine.department}` : ''}
                                   </p>
                                   <p className="mt-1 text-sm text-slate-600">
-                                    {medicine.dosage} <span className="text-slate-300">·</span> {medicine.frequency}
-                                    <span className="text-slate-300"> · </span>{medicine.duration}
+                                    {formatPrescriptionSchedule(medicine.dosage, medicine.frequency, medicine.duration)}
                                   </p>
                                   {medicine.instructions && (
                                     <p className="mt-2 whitespace-pre-wrap text-sm leading-5 text-slate-500">
@@ -1424,7 +1425,7 @@ export default function PatientManagementPage({
                             {medicinePatient.date || 'Current visit'}{medicinePatient.category ? ` · ${medicinePatient.category}` : ''}
                           </p>
                           <p className="mt-2 text-sm text-slate-700">
-                            {medicine.dosage} · {medicine.frequency} · {medicine.duration}
+                            {formatPrescriptionSchedule(medicine.dosage, medicine.frequency, medicine.duration)}
                           </p>
                           <p className="mt-1 text-xs text-slate-500">
                             {medicine.source === 'inventory'
@@ -1450,7 +1451,7 @@ export default function PatientManagementPage({
                             {medicine.visitDate || 'Previous visit'}{medicine.department ? ` · ${medicine.department}` : ''}
                           </p>
                           <p className="mt-2 text-sm text-slate-700">
-                            {medicine.dosage} · {medicine.frequency} · {medicine.duration}
+                            {formatPrescriptionSchedule(medicine.dosage, medicine.frequency, medicine.duration)}
                           </p>
                           <p className="mt-1 text-xs text-slate-500">
                             {medicine.source === 'inventory'

@@ -25,6 +25,9 @@ type StatisticsKpis = {
   whatsAppBookingsToday: number;
   walkInPatientsToday: number;
   cancelledAppointments: number;
+  todayRevenue: number;
+  weeklyRevenue: number;
+  monthlyRevenue: number;
   totalRevenue: number;
 };
 
@@ -37,6 +40,9 @@ const statisticsKeys: (keyof StatisticsKpis)[] = [
   'whatsAppBookingsToday',
   'walkInPatientsToday',
   'cancelledAppointments',
+  'todayRevenue',
+  'weeklyRevenue',
+  'monthlyRevenue',
   'totalRevenue',
 ];
 
@@ -49,8 +55,12 @@ function isStatisticsKpis(value: unknown): value is StatisticsKpis {
 }
 
 function getLocalDate() {
-  const date = new Date();
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
 }
 
 const currencyFormatter = new Intl.NumberFormat('en-IN', {
@@ -121,6 +131,27 @@ const statsCards: {
     icon: XCircle,
     tint: 'bg-rose-50 text-rose-600 ring-rose-600/10',
     valueColor: 'text-rose-500',
+  },
+  {
+    title: "Today's Revenue",
+    key: 'todayRevenue',
+    icon: IndianRupee,
+    tint: 'bg-emerald-50 text-emerald-600 ring-emerald-600/10',
+    valueColor: 'text-slate-900',
+  },
+  {
+    title: 'Weekly Revenue',
+    key: 'weeklyRevenue',
+    icon: IndianRupee,
+    tint: 'bg-emerald-50 text-emerald-600 ring-emerald-600/10',
+    valueColor: 'text-slate-900',
+  },
+  {
+    title: 'Monthly Revenue',
+    key: 'monthlyRevenue',
+    icon: IndianRupee,
+    tint: 'bg-emerald-50 text-emerald-600 ring-emerald-600/10',
+    valueColor: 'text-slate-900',
   },
   {
     title: 'Total Revenue',
@@ -220,7 +251,7 @@ export default function StatisticsPage() {
                   ) : (
                     <p className={`mt-1 text-2xl font-semibold tracking-tight ${stat.valueColor}`}>
                       {typeof value === 'number'
-                        ? stat.key === 'totalRevenue'
+                        ? stat.key.endsWith('Revenue')
                           ? currencyFormatter.format(value)
                           : value.toLocaleString('en-IN')
                         : '—'}

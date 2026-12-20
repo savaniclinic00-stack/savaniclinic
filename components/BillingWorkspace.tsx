@@ -18,6 +18,11 @@ import {
 } from 'lucide-react';
 import type { BillRecord } from '@/lib/billing';
 import {
+  formatDosage,
+  formatFrequency,
+  formatDuration,
+} from '@/lib/medicine-prescription';
+import {
   isValidPatientPhoneNumber,
   normalizePatientPhoneNumber,
 } from '@/lib/patient-intake';
@@ -110,15 +115,6 @@ function formatVisitDate(value: string) {
 
 function billValue(value: string | undefined, fallback = 'Not specified') {
   return value?.trim() || fallback;
-}
-
-function formatDuration(value: string | number | undefined) {
-  const duration = String(value ?? '').trim();
-  if (!duration) return 'Not specified';
-  if (/^\d+(?:\.\d+)?$/.test(duration)) {
-    return `${duration} ${Number(duration) === 1 ? 'day' : 'days'}`;
-  }
-  return duration;
 }
 
 function Detail({ label, value }: { label: string; value: string | number | undefined }) {
@@ -579,8 +575,8 @@ export default function BillingWorkspace({
           ].filter(Boolean).join('\n');
           const values = [
             medicineDescription,
-            billValue(medicine.dosage),
-            billValue(medicine.frequency),
+            formatDosage(medicine.dosage),
+            formatFrequency(medicine.frequency),
             formatDuration(medicine.duration),
             medicine.source === 'inventory'
               ? `${medicine.quantityToDispense ?? 0} ${medicine.inventoryUnit ?? ''}`.trim()
@@ -1125,8 +1121,8 @@ export default function BillingWorkspace({
                                   {medicine.instructions ? ` · ${medicine.instructions}` : ''}
                                 </span>
                               </td>
-                              <td className="break-words px-1.5 py-1.5 text-slate-600 sm:px-2">{billValue(medicine.dosage)}</td>
-                              <td className="break-words px-1.5 py-1.5 text-slate-600 sm:px-2">{billValue(medicine.frequency)}</td>
+                              <td className="break-words px-1.5 py-1.5 text-slate-600 sm:px-2">{formatDosage(medicine.dosage)}</td>
+                              <td className="break-words px-1.5 py-1.5 text-slate-600 sm:px-2">{formatFrequency(medicine.frequency)}</td>
                               <td className="break-words px-1.5 py-1.5 text-slate-600 sm:px-2">{formatDuration(medicine.duration)}</td>
                               <td className="break-words px-1.5 py-1.5 text-slate-600 sm:px-2">
                                 {medicine.source === 'inventory'

@@ -4,7 +4,10 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Eye, EyeOff, Loader2, Pencil, Pill, Plus, Trash2, X } from 'lucide-react';
 import MedicineInventorySearch from '@/components/MedicineInventorySearch';
 import MedicineSourceSelect from '@/components/MedicineSourceSelect';
-import { calculateQuantityToDispense } from '@/lib/medicine-prescription';
+import {
+  calculateQuantityToDispense,
+  formatPrescriptionSchedule,
+} from '@/lib/medicine-prescription';
 
 interface Medicine {
   _id: string;
@@ -407,7 +410,7 @@ export default function PatientMedicines({
                         {medicine.visitDate || 'Previous visit'}{medicine.department ? ` · ${medicine.department}` : ''}
                       </p>
                       <p className="text-[11px] leading-4 text-slate-600">
-                        {medicine.dosage} · {medicine.frequency} · {medicine.duration}
+                        {formatPrescriptionSchedule(medicine.dosage, medicine.frequency, medicine.duration)}
                       </p>
                       {medicine.instructions && (
                         <p className="whitespace-pre-wrap text-[11px] leading-4 text-slate-500">
@@ -477,7 +480,7 @@ export default function PatientMedicines({
                       {(readOnly || visibleMedicineDetails.has(medicine._id)) && (
                         <div className="mt-1 border-t border-slate-100 pt-1 text-[11px] leading-4 text-slate-600">
                           <p>{medicine.source === 'inventory' ? 'Our inventory' : 'Other'}</p>
-                          <p>{medicine.dosage} · {medicine.frequency} · {medicine.duration}</p>
+                          <p>{formatPrescriptionSchedule(medicine.dosage, medicine.frequency, medicine.duration)}</p>
                           {medicine.source === 'inventory' && medicine.quantityToDispense != null && (
                             <p className="mt-0.5 font-medium text-indigo-700">
                               {medicine.quantityToDispense} {medicine.inventoryUnit} · ₹{medicine.lineTotal.toFixed(2)}
@@ -772,7 +775,7 @@ export default function PatientMedicines({
                                   : 'Other · not billed'}
                               </p>
                               <p className="mt-1 text-sm text-slate-600">
-                                {medicine.dosage} · {medicine.frequency} · {medicine.duration}
+                                {formatPrescriptionSchedule(medicine.dosage, medicine.frequency, medicine.duration)}
                               </p>
                               {medicine.instructions && (
                                 <p className="mt-2 whitespace-pre-wrap text-sm leading-5 text-slate-500">
@@ -817,7 +820,7 @@ export default function PatientMedicines({
                                 {medicine.visitDate || 'Previous visit'}{medicine.department ? ` · ${medicine.department}` : ''}
                               </p>
                               <p className="mt-1 text-sm text-slate-600">
-                                {medicine.dosage} · {medicine.frequency} · {medicine.duration}
+                                {formatPrescriptionSchedule(medicine.dosage, medicine.frequency, medicine.duration)}
                               </p>
                               {medicine.instructions && (
                                 <p className="mt-2 whitespace-pre-wrap text-sm leading-5 text-slate-500">
@@ -885,7 +888,7 @@ export default function PatientMedicines({
                         {currentVisitDate || 'Current visit'}{currentDepartment ? ` · ${currentDepartment}` : ''}
                       </p>
                       <p className="mt-2 text-sm text-slate-700">
-                        {medicine.dosage} · {medicine.frequency} · {medicine.duration}
+                        {formatPrescriptionSchedule(medicine.dosage, medicine.frequency, medicine.duration)}
                       </p>
                       <p className="mt-1 text-xs text-slate-500">
                         {medicine.source === 'inventory'
@@ -911,7 +914,7 @@ export default function PatientMedicines({
                         {medicine.visitDate || 'Previous visit'}{medicine.department ? ` · ${medicine.department}` : ''}
                       </p>
                       <p className="mt-2 text-sm text-slate-700">
-                        {medicine.dosage} · {medicine.frequency} · {medicine.duration}
+                        {formatPrescriptionSchedule(medicine.dosage, medicine.frequency, medicine.duration)}
                       </p>
                       <p className="mt-1 text-xs text-slate-500">
                         {medicine.source === 'inventory'
