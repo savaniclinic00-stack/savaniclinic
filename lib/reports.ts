@@ -60,6 +60,10 @@ export function buildBookingsCsv(appointments: IAppointment[]): string {
   );
 }
 
+export function buildPatientMobileNumbersCsv(phoneNumbers: string[]): string {
+  return toCsv(['Mobile No'], phoneNumbers.map((phoneNumber) => [phoneNumber]));
+}
+
 export function buildDepartmentDemandCsv(appointments: IAppointment[]): string {
   const counts = new Map<string, number>();
   for (const a of appointments) counts.set(a.department, (counts.get(a.department) ?? 0) + 1);

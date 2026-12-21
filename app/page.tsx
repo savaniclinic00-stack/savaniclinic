@@ -12,6 +12,7 @@ import {
   IndianRupee,
   Timer,
   Loader2,
+  Download,
   type LucideIcon,
 } from 'lucide-react';
 import { refreshClientSession } from '@/lib/client-session';
@@ -166,6 +167,8 @@ export default function StatisticsPage() {
   const [stats, setStats] = useState<StatisticsKpis | null>(null);
   const [isLoadingStats, setIsLoadingStats] = useState(true);
   const [statsError, setStatsError] = useState<string | null>(null);
+  const [isExportingPatients, setIsExportingPatients] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -211,17 +214,73 @@ export default function StatisticsPage() {
     return () => controller.abort();
   }, []);
 
+  async function exportPatientMobileNumbers() {
+    setIsExportingPatients(true);
+    setExportError(null);
+    try {
+      const requestOptions = { cache: 'no-store' as const };
+      let response = await fetch('/api/reports/patient-mobile-numbers', requestOptions);
+      if (response.status === 401) {
+        const renewed = await refreshClientSession();
+        if (renewed) {
+          response = await fetch('/api/reports/patient-mobile-numbers', requestOptions);
+        }
+      }
+      if (!response.ok) {
+        const errorBody: unknown = await response.json();
+        const serverMessage = errorBody && typeof errorBody === 'object' &&
+          'error' in errorBody && typeof errorBody.error === 'string'
+          ? errorBody.error
+          : `HTTP ${response.status}`;
+        throw new Error(`Could not export patient mobile numbers: ${serverMessage}`);
+      }
+
+      const fileUrl = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = fileUrl;
+      link.download = 'patient-mobile-numbers.csv';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(fileUrl), 1000);
+    } catch (error) {
+      console.error('Could not export patient mobile numbers:', error);
+      setExportError(
+        error instanceof Error ? error.message : 'Could not export patient mobile numbers.'
+      );
+    } finally {
+      setIsExportingPatients(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
       {/* Header */}
-      <div className="mb-6">
-        <h1 className="text-2xl lg:text-3xl font-semibold tracking-tight text-slate-900">
-          Statistics
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Overview of your clinic&apos;s performance metrics
-        </p>
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl lg:text-3xl font-semibold tracking-tight text-slate-900">
+            Statistics
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Overview of your clinic&apos;s performance metrics
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={exportPatientMobileNumbers}
+          disabled={isExportingPatients}
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {isExportingPatients ? <Loader2 size={18} className="animate-spin" /> : <Download size={18} />}
+          {isExportingPatients ? 'Exporting…' : 'Export to Excel'}
+        </button>
       </div>
+
+      {exportError && (
+        <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+          {exportError}
+        </p>
+      )}
 
       {/* KPI Cards */}
       {statsError && (
