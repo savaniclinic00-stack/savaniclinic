@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import Appointment from '../../../../models/Appointments';
 import Medicine from '@/models/Medicine';
-import { authorizeRoles } from '@/lib/auth';
+import { authorizeRoles, verifyPassword } from '@/lib/auth';
+import User from '@/models/User';
 
 // PATCH /api/appointments/:id — used by the dashboard to mark an
 // appointment Completed/Cancelled or to assign a doctor.
@@ -99,6 +100,28 @@ export async function DELETE(
       return NextResponse.json({ error: 'Only doctors can remove an appointment while preserving its patient record' }, { status: 403 });
     }
     if (permanentlyDeletePatient) {
+      let body: unknown;
+      try {
+        body = await req.json();
+      } catch {
+        return NextResponse.json({ error: 'Password is required to permanently delete a patient' }, { status: 400 });
+      }
+      const password = body && typeof body === 'object' && !Array.isArray(body) &&
+        'password' in body && typeof body.password === 'string'
+        ? body.password
+        : '';
+      if (!password || password.length > 128) {
+        return NextResponse.json({ error: 'Password is required to permanently delete a patient' }, { status: 400 });
+      }
+
+      const user = await User.findById(auth.user.id).select('+passwordHash +passwordSalt');
+      const passwordMatches = user
+        ? await verifyPassword(password, user.passwordHash, user.passwordSalt)
+        : false;
+      if (!user || user.active === false || !passwordMatches) {
+        return NextResponse.json({ error: 'Incorrect password' }, { status: 401 });
+      }
+
       const patient = await Appointment.findById(id).select('phoneNumber').lean();
       if (!patient) {
         return NextResponse.json({ error: 'Appointment not found' }, { status: 404 });

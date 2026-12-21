@@ -463,6 +463,7 @@ export default function PatientManagementPage({
   const [patientToDelete, setPatientToDelete] = useState<Patient | null>(null);
   const [deleteAction, setDeleteAction] = useState<'appointment' | 'patient'>('appointment');
   const [deleteError, setDeleteError] = useState('');
+  const [deletePassword, setDeletePassword] = useState('');
   const [medicinePatient, setMedicinePatient] = useState<Patient | null>(null);
   const [medicines, setMedicines] = useState<Medicine[]>([]);
   const [previousMedicines, setPreviousMedicines] = useState<PreviousMedicine[]>([]);
@@ -773,13 +774,25 @@ export default function PatientManagementPage({
 
   async function confirmDeletePatient() {
     if (!patientToDelete) return;
+    if (deleteAction === 'patient' && !deletePassword) {
+      setDeleteError('Enter your password to permanently delete this patient.');
+      return;
+    }
     const patient = patientToDelete;
     setDeleteError(''); setDeletingPatientId(patient.id);
     try {
       const deleteEndpoint = deleteAction === 'appointment'
         ? `/api/appointments/${encodeURIComponent(patient.id)}?preservePatient=true`
         : `/api/appointments/${encodeURIComponent(patient.id)}?permanent=true`;
-      const response = await fetchWithAuthRefresh(deleteEndpoint, { method: 'DELETE' });
+      const response = await fetchWithAuthRefresh(deleteEndpoint, {
+        method: 'DELETE',
+        ...(deleteAction === 'patient'
+          ? {
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ password: deletePassword }),
+            }
+          : {}),
+      });
       if (!response.ok) {
         const result: unknown = await response.json();
         const message = result && typeof result === 'object' && 'error' in result
@@ -793,6 +806,7 @@ export default function PatientManagementPage({
       ));
       setReceptionistAddedPatients(current => current.filter(e => e._id !== patient.id));
       setPatientToDelete(null);
+      setDeletePassword('');
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : 'Could not delete this patient. Please try again.');
     } finally { setDeletingPatientId(null); }
@@ -1548,7 +1562,7 @@ export default function PatientManagementPage({
       {/* Delete Confirm */}
       {patientToDelete && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/30 p-4 backdrop-blur-sm"
-          onMouseDown={e => { if (e.target === e.currentTarget && !deletingPatientId) { setPatientToDelete(null); setDeleteError(''); } }}>
+          onMouseDown={e => { if (e.target === e.currentTarget && !deletingPatientId) { setPatientToDelete(null); setDeleteError(''); setDeletePassword(''); } }}>
           <div role="alertdialog" aria-modal="true" className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
             <div className="p-6 sm:p-7">
               <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-full bg-rose-50 text-rose-600 ring-1 ring-rose-600/10">
@@ -1562,11 +1576,28 @@ export default function PatientManagementPage({
                   ? <>This will remove the appointment for <span className="font-semibold text-slate-900">{patientToDelete.name}</span> from the schedule. The patient record will remain in Patients.</>
                   : <>This will permanently delete <span className="font-semibold text-slate-900">{patientToDelete.name}</span> and the medicines linked to this record. This action cannot be undone.</>}
               </p>
+              {deleteAction === 'patient' && (
+                <div className="mt-4">
+                  <label htmlFor="delete-patient-password" className="mb-1.5 block text-sm font-medium text-slate-700">
+                    Confirm with your password
+                  </label>
+                  <input
+                    id="delete-patient-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={deletePassword}
+                    onChange={event => setDeletePassword(event.target.value)}
+                    disabled={!!deletingPatientId}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 disabled:bg-slate-100"
+                    placeholder="Enter your password"
+                  />
+                </div>
+              )}
               {deleteError && <div role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700 ring-1 ring-rose-200">{deleteError}</div>}
             </div>
             <div className="flex flex-col-reverse gap-3 border-t border-slate-100 bg-slate-50 px-6 py-4 sm:flex-row sm:justify-end sm:px-7">
               <button type="button" disabled={!!deletingPatientId}
-                onClick={() => { setPatientToDelete(null); setDeleteError(''); }}
+                onClick={() => { setPatientToDelete(null); setDeleteError(''); setDeletePassword(''); }}
                 className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-50">Cancel</button>
               <button type="button" disabled={!!deletingPatientId} onClick={confirmDeletePatient}
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:opacity-60">
@@ -1675,6 +1706,7 @@ export default function PatientManagementPage({
                   onOpenMedicineManager={openMedicineManager}
                   onRequestDelete={(patient, action) => {
                     setDeleteError('');
+                    setDeletePassword('');
                     setDeleteAction(action);
                     setPatientToDelete(patient);
                   }}
@@ -1980,6 +2012,7 @@ export default function PatientManagementPage({
                   onOpenMedicineManager={openMedicineManager}
                   onRequestDelete={(patient, action) => {
                     setDeleteError('');
+                    setDeletePassword('');
                     setDeleteAction(action);
                     setPatientToDelete(patient);
                   }}
