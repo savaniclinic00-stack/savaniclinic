@@ -1,8 +1,9 @@
 'use client';
 
 import { FormEvent, useEffect, useRef, useState } from 'react';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { Loader2, LockKeyhole, Stethoscope } from 'lucide-react';
+import { Loader2, LockKeyhole } from 'lucide-react';
 import {
   isSessionUser,
   rememberClientSession,
@@ -79,8 +80,15 @@ export default function LoginPage() {
     <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10">
       <section className="w-full max-w-md rounded-3xl bg-white p-7 shadow-sm ring-1 ring-slate-200 sm:p-9">
         <div className="mb-7 flex items-center gap-3">
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-600/10">
-            <Stethoscope className="h-6 w-6" />
+          <span className="h-12 w-12 shrink-0 overflow-hidden rounded-2xl ring-1 ring-indigo-600/10">
+            <Image
+              src="/savaniogo.jpeg"
+              alt="Savani Clinic logo"
+              width={48}
+              height={48}
+              className="h-full w-full object-cover"
+              priority
+            />
           </span>
           <div>
             <p className="text-sm font-semibold text-slate-900">Clinic CRM</p>
