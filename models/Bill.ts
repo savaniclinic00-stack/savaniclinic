@@ -6,6 +6,7 @@ export interface IBill extends Document {
   invoiceNumber: string;
   issuedAt: Date;
   amount: number;
+  previousDueAmount: number;
   consultationFee: number;
   consultationDiscountPercent: number;
   consultationDiscountAmount: number;
@@ -83,6 +84,7 @@ const BillSchema = new Schema<IBill>(
     invoiceNumber: { type: String, required: true, unique: true, index: true },
     issuedAt: { type: Date, required: true },
     amount: { type: Number, required: true, min: 0 },
+    previousDueAmount: { type: Number, min: 0, default: 0 },
     consultationFee: { type: Number, required: true, min: 0, default: 0 },
     consultationDiscountPercent: { type: Number, min: 0, max: 100, default: 0 },
     consultationDiscountAmount: { type: Number, min: 0, default: 0 },

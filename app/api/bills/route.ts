@@ -5,6 +5,8 @@ import Bill from '@/models/Bill';
 import Appointment from '@/models/Appointments';
 import Medicine from '@/models/Medicine';
 import { connectDB } from '@/lib/mongodb';
+import { getPatientPreviousDueAmount } from '@/lib/billing';
+import { normalizePatientPhoneNumber } from '@/lib/patient-intake';
 
 export async function GET() {
   try {
@@ -82,6 +84,35 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const patientCode = appointment.patientCode?.trim() ?? '';
+    const phoneNumber = normalizePatientPhoneNumber(appointment.phoneNumber);
+    const previousBillConditions: Record<string, unknown>[] = [];
+    if (patientCode) {
+      previousBillConditions.push({ 'patient.patientCode': patientCode });
+    }
+    if (phoneNumber) {
+      previousBillConditions.push({
+        'patient.phoneNumber': { $in: [phoneNumber, `91${phoneNumber}`, `+91${phoneNumber}`] },
+        $or: [
+          { 'patient.patientCode': { $exists: false } },
+          { 'patient.patientCode': null },
+          { 'patient.patientCode': '' },
+        ],
+      });
+    }
+    const previousBills = previousBillConditions.length
+      ? await Bill.find({
+          appointmentId: { $ne: appointmentId },
+          $or: previousBillConditions,
+        })
+          .select('amount dueAmount paidAmount patient.patientCode patient.phoneNumber')
+          .lean()
+      : [];
+    const previousDueAmount = getPatientPreviousDueAmount(previousBills, {
+      patientCode,
+      phoneNumber,
+    });
+
     const medicines = await Medicine.find({ patientId: appointmentId })
       .sort({ createdAt: 1 })
       .lean();
@@ -121,6 +152,7 @@ export async function POST(req: NextRequest) {
       invoiceNumber,
       issuedAt,
       amount: totalAmount,
+      previousDueAmount,
       consultationFee,
       consultationDiscountPercent,
       consultationDiscountAmount,

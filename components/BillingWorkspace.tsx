@@ -16,7 +16,11 @@ import {
   UserRound,
   AlertTriangle,
 } from 'lucide-react';
-import type { BillRecord } from '@/lib/billing';
+import {
+  getBillDueAmount,
+  getPatientPreviousDueAmount,
+  type BillRecord,
+} from '@/lib/billing';
 import {
   formatDosage,
   formatFrequency,
@@ -167,6 +171,7 @@ export default function BillingWorkspace({
   const [medicineSubtotalError, setMedicineSubtotalError] = useState('');
   const medicineChargeRequestId = useRef(0);
   const [search, setSearch] = useState('');
+  const [billSearch, setBillSearch] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isIssuing, setIsIssuing] = useState(false);
   const [isConfirmingIssue, setIsConfirmingIssue] = useState(false);
@@ -298,6 +303,15 @@ export default function BillingWorkspace({
       appointment.phoneNumber.toLowerCase().includes(query) ||
       appointment.patientCode.toLowerCase().includes(query);
   });
+  const filteredBills = useMemo(() => {
+    const query = billSearch.trim().toLowerCase();
+    return query
+      ? bills.filter(bill =>
+          bill.patient.patientName.toLowerCase().includes(query) ||
+          bill.patient.patientCode.toLowerCase().includes(query)
+        )
+      : bills;
+  }, [billSearch, bills]);
 
   async function issueBill(): Promise<boolean> {
     if (!selectedAppointment) return false;
@@ -624,7 +638,8 @@ export default function BillingWorkspace({
         total + (medicine.source === 'inventory' ? medicine.lineTotal ?? 0 : 0), 0);
       const subtotal = Number((consultationFee + medicineSubtotal).toFixed(2));
       const consultationDiscountAmount = bill.consultationDiscountAmount ?? 0;
-      ensureSpace(70);
+      const previousDueAmount = bill.previousDueAmount ?? 0;
+      ensureSpace(84);
       drawSectionHeading('Bill summary');
       pdf.setTextColor(...dark);
       pdf.setFont('helvetica', 'normal');
@@ -659,7 +674,16 @@ export default function BillingWorkspace({
       pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(8.5);
       pdf.text(`Paid: ${formatPdfAmount(bill.paidAmount ?? 0)}`, left + 3, y + 2);
-      pdf.text(`Due: ${formatPdfAmount(bill.dueAmount ?? 0)}`, right - 3, y + 2, { align: 'right' });
+      pdf.text(`Due: ${formatPdfAmount(getBillDueAmount(bill))}`, right - 3, y + 2, { align: 'right' });
+      y += 7;
+      pdf.setTextColor(...muted);
+      pdf.text(`Previous due at issue: ${formatPdfAmount(previousDueAmount)}`, left + 3, y + 2);
+      pdf.text(
+        `Total pending at issue: ${formatPdfAmount(previousDueAmount + getBillDueAmount(bill))}`,
+        right - 3,
+        y + 2,
+        { align: 'right' }
+      );
 
       const pageCount = pdf.getNumberOfPages();
       for (let page = 1; page <= pageCount; page += 1) {
@@ -762,6 +786,10 @@ export default function BillingWorkspace({
     0,
     discountedBillTotal - (Number(paidAmount) || 0)
   ).toFixed(2));
+  const previousDueAmount = selectedAppointment
+    ? getPatientPreviousDueAmount(bills, selectedAppointment)
+    : 0;
+  const totalPatientDue = Number((previousDueAmount + estimatedDue).toFixed(2));
   const activeBillClinicalDetails = activeBill
     ? [
         { label: 'Medical history', value: activeBill.patient.history },
@@ -926,8 +954,12 @@ export default function BillingWorkspace({
                   <span>Consultation fee discount ({Number(consultationDiscountPercent) || 0}%)</span>
                   <span>-{formatAmount(consultationFeeDiscountAmount)}</span>
                 </div>
+                <div className="flex items-center justify-between gap-3 border-t border-indigo-100 pt-2 text-sm text-slate-600">
+                  <span>Previous pending balance</span>
+                  <span>{formatAmount(previousDueAmount)}</span>
+                </div>
                 <div className="flex items-center justify-between gap-3 border-t border-indigo-100 pt-2">
-                  <span className="font-semibold text-slate-800">Discounted total</span>
+                  <span className="font-semibold text-slate-800">This visit&apos;s bill</span>
                   <span className="text-lg font-bold text-slate-900">
                     {formatAmount(discountedBillTotal)}
                   </span>
@@ -935,18 +967,20 @@ export default function BillingWorkspace({
                 <label className="block text-sm font-medium text-slate-700">
                   Amount paid (INR)
                   <input
-                    type="number"
-                    min={0}
-                    max={discountedBillTotal}
-                    step="0.01"
+                    type="text"
+                    inputMode="decimal"
                     value={paidAmount}
                     onChange={event => setPaidAmount(event.target.value)}
                     className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
                   />
                 </label>
                 <div className="flex items-center justify-between gap-3 rounded-lg bg-amber-50 px-3 py-2 text-amber-900">
-                  <span className="font-semibold">Remaining due</span>
+                  <span className="font-semibold">Remaining due for this visit</span>
                   <span className="font-bold">{formatAmount(estimatedDue)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-lg bg-rose-50 px-3 py-2 text-rose-900">
+                  <span className="font-semibold">Total pending after this visit</span>
+                  <span className="font-bold">{formatAmount(totalPatientDue)}</span>
                 </div>
               </div>
               {medicineSubtotalError && (
@@ -1177,9 +1211,17 @@ export default function BillingWorkspace({
                     <span>Amount paid</span>
                     <span>{formatAmount(activeBill.paidAmount ?? 0)}</span>
                   </div>
+                  <div className="mt-1 flex items-center justify-between gap-3 text-xs text-slate-600">
+                    <span>Previous due at issue</span>
+                    <span>{formatAmount(activeBill.previousDueAmount ?? 0)}</span>
+                  </div>
                   <div className="mt-1 flex items-center justify-between gap-3 text-sm font-semibold text-amber-800">
-                    <span>Remaining due</span>
-                    <span>{formatAmount(activeBill.dueAmount ?? 0)}</span>
+                    <span>Remaining due for this visit</span>
+                    <span>{formatAmount(getBillDueAmount(activeBill))}</span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between gap-3 rounded-lg bg-rose-50 px-3 py-2 text-sm font-bold text-rose-900">
+                    <span>Total pending at issue</span>
+                    <span>{formatAmount((activeBill.previousDueAmount ?? 0) + getBillDueAmount(activeBill))}</span>
                   </div>
                 </section>
                 <footer className="billing-print-section mt-3 flex items-center justify-between gap-3 border-t border-slate-200 pt-2 text-xs text-slate-500">
@@ -1209,9 +1251,20 @@ export default function BillingWorkspace({
           <header className="border-b border-slate-100 px-5 py-4">
             <h2 className="font-semibold text-slate-900">Previously issued bills</h2>
             <p className="mt-1 text-xs text-slate-500">Select any issued invoice to print or download it again.</p>
+            <label className="relative mt-3 block max-w-md">
+              <span className="sr-only">Search previously issued bills by patient name or code</span>
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={billSearch}
+                onChange={event => setBillSearch(event.target.value)}
+                placeholder="Search by patient name or code"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+              />
+            </label>
           </header>
           <div className="divide-y divide-slate-100">
-            {bills.map(bill => (
+            {filteredBills.map(bill => (
               <div
                 key={bill._id}
                 className={`flex flex-wrap items-center gap-3 px-5 py-3 transition hover:bg-indigo-50/50 ${
@@ -1233,19 +1286,19 @@ export default function BillingWorkspace({
                       {bill.invoiceNumber} · {formatDate(bill.issuedAt)}
                     </span>
                     <span className="mt-1 block text-xs font-medium text-amber-700">
-                      Due: {formatAmount(bill.dueAmount ?? 0)}
+                      Due: {formatAmount(getBillDueAmount(bill))}
                     </span>
                   </span>
                   <span className="font-semibold text-slate-800">{formatAmount(bill.amount)}</span>
                 </button>
-                {(bill.dueAmount ?? 0) > 0 && (
+                {getBillDueAmount(bill) > 0 && (
                   <div className="flex w-full flex-wrap items-center gap-2 pl-12 sm:w-auto sm:pl-0">
                     <label className="sr-only" htmlFor={`payment-${bill._id}`}>Payment amount</label>
                     <input
                       id={`payment-${bill._id}`}
                       type="number"
                       min="0.01"
-                      max={bill.dueAmount}
+                      max={getBillDueAmount(bill)}
                       step="0.01"
                       value={paymentAmounts[bill._id] ?? ''}
                       onChange={event => setPaymentAmounts(current => ({
@@ -1281,6 +1334,11 @@ export default function BillingWorkspace({
                 </button>
               </div>
             ))}
+            {filteredBills.length === 0 && (
+              <p className="p-6 text-center text-sm text-slate-500">
+                No issued bills match that patient name or code.
+              </p>
+            )}
           </div>
         </section>
       )}
@@ -1441,7 +1499,7 @@ export default function BillingWorkspace({
                   Confirm billing amount
                 </h2>
                 <p id="confirm-issue-bill-description" className="mt-2 text-sm leading-6 text-slate-600">
-                  Are you sure you want to issue the bill for <span className="font-semibold text-slate-900">{selectedAppointment.patientName}</span>? After discounts, the total is <span className="font-semibold text-slate-900">{formatAmount(discountedBillTotal)}</span>, with <span className="font-semibold text-slate-900">{formatAmount(estimatedDue)}</span> remaining due.
+                  Are you sure you want to issue the bill for <span className="font-semibold text-slate-900">{selectedAppointment.patientName}</span>? This visit&apos;s total is <span className="font-semibold text-slate-900">{formatAmount(discountedBillTotal)}</span>. Previous pending is <span className="font-semibold text-slate-900">{formatAmount(previousDueAmount)}</span>, so the total pending after the recorded payment will be <span className="font-semibold text-slate-900">{formatAmount(totalPatientDue)}</span>.
                 </p>
                   {error && (
                     <p role="alert" className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">

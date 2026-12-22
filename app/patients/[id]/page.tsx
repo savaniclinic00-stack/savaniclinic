@@ -10,7 +10,6 @@ import {
   HeartPulse,
   Phone,
   UserRound,
-  BadgeIndianRupee,
 } from 'lucide-react';
 import { connectDB } from '@/lib/mongodb';
 import Appointment from '@/models/Appointments';
@@ -20,6 +19,7 @@ import EditPatientButton from './edit-patient-button';
 import PatientMedicines from './patient-medicines';
 import PastVisitHistory from './past-visit-history';
 import PatientPhotoViewer from '@/components/PatientPhotoViewer';
+import PatientOutstandingBills from './patient-outstanding-bills';
 
 function Detail({ label, value }: { label: string; value: string | number | null | undefined }) {
   return (
@@ -96,7 +96,6 @@ export default async function PatientDetailPage({
     .select('invoiceNumber amount dueAmount issuedAt')
     .sort({ issuedAt: -1 })
     .lean();
-  const totalDue = Number(outstandingBills.reduce((sum, bill) => sum + bill.dueAmount, 0).toFixed(2));
   const waitingForReception = patient.queueStatus === 'reception' || patient.queueStatus === 'waiting';
 
   const statusClass = patient.status === 'Completed'
@@ -294,24 +293,15 @@ export default async function PatientDetailPage({
         </div>
 
         {outstandingBills.length > 0 && (
-          <section className="border-t border-amber-100 bg-amber-50/60 p-3">
-            <SectionHeading
-              icon={BadgeIndianRupee}
-              title={`Outstanding due · ₹${totalDue.toFixed(2)}`}
-              description="Unpaid balances from this patient's earlier bills"
-            />
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-              {outstandingBills.map(bill => (
-                <div key={bill._id.toString()} className="rounded-xl bg-white p-3 shadow-sm ring-1 ring-amber-200/70">
-                  <p className="text-xs font-semibold text-slate-900">{bill.invoiceNumber}</p>
-                  <p className="mt-1 text-[11px] text-slate-500">
-                    Bill total ₹{bill.amount.toFixed(2)} · issued {bill.issuedAt.toISOString().slice(0, 10)}
-                  </p>
-                  <p className="mt-1 text-sm font-bold text-amber-700">Due ₹{bill.dueAmount.toFixed(2)}</p>
-                </div>
-              ))}
-            </div>
-          </section>
+          <PatientOutstandingBills
+            initialBills={outstandingBills.map(bill => ({
+              _id: bill._id.toString(),
+              invoiceNumber: bill.invoiceNumber,
+              amount: bill.amount,
+              dueAmount: bill.dueAmount,
+              issuedAt: bill.issuedAt.toISOString().slice(0, 10),
+            }))}
+          />
         )}
       </section>
     </main>

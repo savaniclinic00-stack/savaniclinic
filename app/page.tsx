@@ -13,6 +13,7 @@ import {
   Timer,
   Loader2,
   Download,
+  ChevronDown,
   type LucideIcon,
 } from 'lucide-react';
 import { refreshClientSession } from '@/lib/client-session';
@@ -163,6 +164,51 @@ const statsCards: {
   },
 ];
 
+const revenueStatsCards = statsCards.filter(stat => stat.key.endsWith('Revenue'));
+const otherStatsCards = statsCards.filter(stat => !stat.key.endsWith('Revenue'));
+
+function StatisticsCard({
+  stat,
+  value,
+  isLoading,
+}: {
+  stat: (typeof statsCards)[number];
+  value: number | undefined;
+  isLoading: boolean;
+}) {
+  const Icon = stat.icon;
+  return (
+    <div
+      className="rounded-2xl bg-white p-5 ring-1 ring-slate-200/70 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-slate-500">{stat.title}</p>
+          {isLoading ? (
+            <Loader2
+              aria-label="Loading statistics"
+              className="mt-2 h-7 w-7 animate-spin text-slate-300"
+            />
+          ) : (
+            <p className={`mt-1 text-2xl font-semibold tracking-tight ${stat.valueColor}`}>
+              {typeof value === 'number'
+                ? stat.key.endsWith('Revenue')
+                  ? currencyFormatter.format(value)
+                  : value.toLocaleString('en-IN')
+                : '—'}
+            </p>
+          )}
+        </div>
+        <div
+          className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl ring-1 ${stat.tint}`}
+        >
+          <Icon size={20} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function StatisticsPage() {
   const [stats, setStats] = useState<StatisticsKpis | null>(null);
   const [isLoadingStats, setIsLoadingStats] = useState(true);
@@ -289,44 +335,32 @@ export default function StatisticsPage() {
         </p>
       )}
       <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {statsCards.map((stat) => {
-          const Icon = stat.icon;
-          const value = stats?.[stat.key];
-          return (
-            <div
-              key={stat.title}
-              className="rounded-2xl bg-white p-5 ring-1 ring-slate-200/70 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-slate-500">
-                    {stat.title}
-                  </p>
-                  {isLoadingStats ? (
-                    <Loader2
-                      aria-label="Loading statistics"
-                      className="mt-2 h-7 w-7 animate-spin text-slate-300"
-                    />
-                  ) : (
-                    <p className={`mt-1 text-2xl font-semibold tracking-tight ${stat.valueColor}`}>
-                      {typeof value === 'number'
-                        ? stat.key.endsWith('Revenue')
-                          ? currencyFormatter.format(value)
-                          : value.toLocaleString('en-IN')
-                        : '—'}
-                    </p>
-                  )}
-                </div>
-                <div
-                  className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl ring-1 ${stat.tint}`}
-                >
-                  <Icon size={20} />
-                </div>
-              </div>
-            </div>
-          );
-        })}
+        {otherStatsCards.map(stat => (
+          <StatisticsCard
+            key={stat.title}
+            stat={stat}
+            value={stats?.[stat.key]}
+            isLoading={isLoadingStats}
+          />
+        ))}
       </div>
+
+      <details className="mb-6 group overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/70">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 font-semibold text-slate-900">
+          <span>Revenue statistics</span>
+          <ChevronDown className="h-5 w-5 shrink-0 text-slate-500 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="grid grid-cols-1 gap-4 border-t border-slate-100 bg-slate-50/50 p-4 sm:grid-cols-2 xl:grid-cols-4">
+          {revenueStatsCards.map(stat => (
+            <StatisticsCard
+              key={stat.title}
+              stat={stat}
+              value={stats?.[stat.key]}
+              isLoading={isLoadingStats}
+            />
+          ))}
+        </div>
+      </details>
 
     </div>
   );
